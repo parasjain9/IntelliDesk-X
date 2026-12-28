@@ -1,0 +1,113 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'package:intellidesk_x/core/constants/app_constants.dart';
+import 'package:intellidesk_x/core/theme/app_colors.dart';
+import 'package:intellidesk_x/core/theme/app_typography.dart';
+
+/// Centralized Material 3 light and dark theme definitions.
+abstract final class AppTheme {
+  static ThemeData light() {
+    final colorScheme = ColorScheme.fromSeed(
+      seedColor: AppColors.indigo,
+      brightness: Brightness.light,
+      primary: AppColors.indigo,
+      onPrimary: Colors.white,
+      secondary: AppColors.cyan,
+      onSecondary: Colors.white,
+      error: AppColors.danger,
+      surface: AppColors.surface,
+      onSurface: AppColors.ink,
+    );
+
+    final textTheme = AppTypography.buildTextTheme(isDark: false);
+
+    return ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.light,
+      colorScheme: colorScheme,
+      scaffoldBackgroundColor: AppColors.canvas,
+      textTheme: textTheme,
+      appBarTheme: const AppBarTheme(
+        backgroundColor: AppColors.surface,
+        foregroundColor: AppColors.ink,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        centerTitle: false,
+        surfaceTintColor: Colors.transparent,
+      ),
+      cardTheme: CardThemeData(
+        color: AppColors.surface,
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppConstants.radiusMd),
+          side: const BorderSide(color: AppColors.line),
+        ),
+      ),
+      dividerTheme: const DividerThemeData(
+        color: AppColors.line,
+        thickness: 1,
+        space: 1,
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: AppColors.indigo,
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppConstants.radiusSm),
+          ),
+          textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+        ),
+      ),
+    );
+  }
+
+  static ThemeData dark() {
+    final colorScheme = ColorScheme.fromSeed(
+      seedColor: AppColors.indigoLight,
+      brightness: Brightness.dark,
+      primary: AppColors.indigoLight,
+      onPrimary: AppColors.obsidian,
+      secondary: AppColors.cyan,
+      onSecondary: AppColors.obsidian,
+      error: AppColors.danger,
+      surface: AppColors.obsidianElevated,
+      onSurface: const Color(0xFFF8FAFC),
+    );
+
+    final textTheme = AppTypography.buildTextTheme(isDark: true);
+
+    return ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.dark,
+      colorScheme: colorScheme,
+      scaffoldBackgroundColor: AppColors.obsidian,
+      textTheme: textTheme,
+      appBarTheme: const AppBarTheme(
+        backgroundColor: AppColors.obsidian,
+        foregroundColor: Color(0xFFF8FAFC),
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        centerTitle: false,
+        surfaceTintColor: Colors.transparent,
+      ),
+      cardTheme: CardThemeData(
+        color: AppColors.obsidianElevated,
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppConstants.radiusMd),
+          side: const BorderSide(color: AppColors.obsidianBorder),
+        ),
+      ),
+      dividerTheme: const DividerThemeData(
+        color: AppColors.obsidianBorder,
+        thickness: 1,
+        space: 1,
+      ),
+    );
+  }
+}
