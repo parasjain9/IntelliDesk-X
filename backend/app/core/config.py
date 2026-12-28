@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     # or JSON array string of allowed CORS origins.
     cors_allowed_origins: str = "http://localhost:3000,http://localhost:5173"
 
+    # Environment-configurable SQLAlchemy database connection URL.
+    # Override via DATABASE_URL in .env or the shell environment.
+    database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/intellidesk_x"
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
