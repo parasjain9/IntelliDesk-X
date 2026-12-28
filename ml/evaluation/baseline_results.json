@@ -1,0 +1,182 @@
+{
+  "task": "queue_classification_baseline",
+  "target_column": "queue",
+  "input_column": "text",
+  "selection_metric": "macro_f1",
+  "random_state": 42,
+  "train_samples": 14000,
+  "validation_samples": 3001,
+  "test_set_used": false,
+  "models": {
+    "tfidf_logistic_regression": {
+      "accuracy": 0.4412,
+      "macro_f1": 0.2629,
+      "weighted_f1": 0.3975,
+      "classification_report": {
+        "Billing and Payments": {
+          "precision": 0.827433628318584,
+          "recall": 0.597444089456869,
+          "f1-score": 0.6938775510204082,
+          "support": 313.0
+        },
+        "Customer Service": {
+          "precision": 0.34509803921568627,
+          "recall": 0.37209302325581395,
+          "f1-score": 0.358087487283825,
+          "support": 473.0
+        },
+        "General Inquiry": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 39.0
+        },
+        "Human Resources": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 51.0
+        },
+        "IT Support": {
+          "precision": 0.48148148148148145,
+          "recall": 0.11337209302325581,
+          "f1-score": 0.18352941176470589,
+          "support": 344.0
+        },
+        "Product Support": {
+          "precision": 0.40524193548387094,
+          "recall": 0.36151079136690645,
+          "f1-score": 0.3821292775665399,
+          "support": 556.0
+        },
+        "Returns and Exchanges": {
+          "precision": 1.0,
+          "recall": 0.02666666666666667,
+          "f1-score": 0.05194805194805195,
+          "support": 150.0
+        },
+        "Sales and Pre-Sales": {
+          "precision": 1.0,
+          "recall": 0.011627906976744186,
+          "f1-score": 0.022988505747126436,
+          "support": 86.0
+        },
+        "Service Outages and Maintenance": {
+          "precision": 0.8787878787878788,
+          "recall": 0.25217391304347825,
+          "f1-score": 0.3918918918918919,
+          "support": 115.0
+        },
+        "Technical Support": {
+          "precision": 0.4163636363636364,
+          "recall": 0.7860411899313501,
+          "f1-score": 0.5443740095087163,
+          "support": 874.0
+        },
+        "accuracy": 0.44118627124291904,
+        "macro avg": {
+          "precision": 0.5354406599651138,
+          "recall": 0.25209296737210846,
+          "f1-score": 0.26288261867312657,
+          "support": 3001.0
+        },
+        "weighted avg": {
+          "precision": 0.5045400427236997,
+          "recall": 0.44118627124291904,
+          "f1-score": 0.3974597541130751,
+          "support": 3001.0
+        }
+      }
+    },
+    "tfidf_linear_svc": {
+      "accuracy": 0.5095,
+      "macro_f1": 0.4626,
+      "weighted_f1": 0.5001,
+      "classification_report": {
+        "Billing and Payments": {
+          "precision": 0.7517241379310344,
+          "recall": 0.6964856230031949,
+          "f1-score": 0.7230514096185738,
+          "support": 313.0
+        },
+        "Customer Service": {
+          "precision": 0.43661971830985913,
+          "recall": 0.4587737843551797,
+          "f1-score": 0.44742268041237115,
+          "support": 473.0
+        },
+        "General Inquiry": {
+          "precision": 0.7777777777777778,
+          "recall": 0.1794871794871795,
+          "f1-score": 0.2916666666666667,
+          "support": 39.0
+        },
+        "Human Resources": {
+          "precision": 1.0,
+          "recall": 0.35294117647058826,
+          "f1-score": 0.5217391304347826,
+          "support": 51.0
+        },
+        "IT Support": {
+          "precision": 0.448559670781893,
+          "recall": 0.3168604651162791,
+          "f1-score": 0.37137989778534924,
+          "support": 344.0
+        },
+        "Product Support": {
+          "precision": 0.45323741007194246,
+          "recall": 0.45323741007194246,
+          "f1-score": 0.45323741007194246,
+          "support": 556.0
+        },
+        "Returns and Exchanges": {
+          "precision": 0.6229508196721312,
+          "recall": 0.25333333333333335,
+          "f1-score": 0.36018957345971564,
+          "support": 150.0
+        },
+        "Sales and Pre-Sales": {
+          "precision": 0.6129032258064516,
+          "recall": 0.22093023255813954,
+          "f1-score": 0.3247863247863248,
+          "support": 86.0
+        },
+        "Service Outages and Maintenance": {
+          "precision": 0.7012987012987013,
+          "recall": 0.46956521739130436,
+          "f1-score": 0.5625,
+          "support": 115.0
+        },
+        "Technical Support": {
+          "precision": 0.48974569319114025,
+          "recall": 0.683066361556064,
+          "f1-score": 0.570473005255614,
+          "support": 874.0
+        },
+        "accuracy": 0.5094968343885371,
+        "macro avg": {
+          "precision": 0.6294817154840932,
+          "recall": 0.40846807833432053,
+          "f1-score": 0.4626446098491341,
+          "support": 3001.0
+        },
+        "weighted avg": {
+          "precision": 0.527920036282527,
+          "recall": 0.5094968343885371,
+          "f1-score": 0.5001417414461803,
+          "support": 3001.0
+        }
+      }
+    }
+  },
+  "artifacts": {
+    "tfidf_logistic_regression": "/Users/parasjain/Downloads/IntelliDesk-X/ml/artifacts/queue_tfidf_logistic_regression_baseline.joblib",
+    "tfidf_linear_svc": "/Users/parasjain/Downloads/IntelliDesk-X/ml/artifacts/queue_tfidf_linear_svc_baseline.joblib"
+  },
+  "best_model": {
+    "name": "tfidf_linear_svc",
+    "macro_f1": 0.4626,
+    "weighted_f1": 0.5001,
+    "accuracy": 0.5095
+  }
+}

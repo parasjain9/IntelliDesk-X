@@ -1,11 +1,64 @@
+# Virtual environments & Python caches
 .venv/
+venv/
+env/
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
+*.egg-info/
+.ipynb_checkpoints/
+
+# Environment files (keep .env.example templates tracked)
 .env
-.DS_Store
+.env.*
+!.env.example
+!*/.env.example
+
+# Node / Frontend dependencies & build output
 node_modules/
+frontend/node_modules/
 frontend/dist/
+frontend/dist-ssr/
+*.local
+
+# Test caches, coverage & logs
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Local SQLite databases & temporary files
+*.db
+*.sqlite
+*.sqlite3
+*.tmp
+*.swp
+*.swo
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local datasets & large generated ML artifacts (keep folder placeholders)
 ml/data/*
 !ml/data/.gitkeep
+ml/colab/*.csv
 ml/artifacts/*
 !ml/artifacts/.gitkeep
+
+# Safety net for serialized models & embedding binaries anywhere in repo
+*.joblib
+*.pkl
+*.npy
+*.npz
+*.pt
+*.pth
+*.safetensors
