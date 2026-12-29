@@ -11,6 +11,7 @@ import { authApi } from "@/api/authApi";
 import { setUnauthorizedHandler } from "@/api/client";
 import { clearAccessToken, getAccessToken, saveAccessToken } from "@/auth/tokenStorage";
 import type {
+  RegisterResponse,
   UserLoginRequest,
   UserRegisterRequest,
   UserResponse,
@@ -22,7 +23,7 @@ export interface AuthContextValue {
   isAuthenticated: boolean;
   isInitializing: boolean;
   login: (payload: UserLoginRequest) => Promise<UserResponse>;
-  register: (payload: UserRegisterRequest) => Promise<UserResponse>;
+  register: (payload: UserRegisterRequest) => Promise<RegisterResponse>;
   logout: () => void;
   refreshUser: () => Promise<void>;
 }

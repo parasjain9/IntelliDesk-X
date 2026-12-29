@@ -6,10 +6,13 @@ import { ToastViewport } from "@/components/ui/Toast";
 import { ToastProvider } from "@/hooks/useToast";
 import { AppLayout } from "@/layouts/AppLayout";
 import { AuthLayout } from "@/layouts/AuthLayout";
+import { ForgotPasswordPage } from "@/pages/ForgotPasswordPage";
 import { LoginPage } from "@/pages/LoginPage";
 import { OverviewPage } from "@/pages/OverviewPage";
 import { RegisterPage } from "@/pages/RegisterPage";
+import { ResetPasswordPage } from "@/pages/ResetPasswordPage";
 import { SectionUnavailablePage } from "@/pages/SectionUnavailablePage";
+import { VerifyEmailPage } from "@/pages/VerifyEmailPage";
 
 export function App() {
   return (
@@ -31,6 +34,30 @@ export function App() {
               element={
                 <AuthLayout>
                   <RegisterPage />
+                </AuthLayout>
+              }
+            />
+            <Route
+              path="/verify-email"
+              element={
+                <AuthLayout>
+                  <VerifyEmailPage />
+                </AuthLayout>
+              }
+            />
+            <Route
+              path="/forgot-password"
+              element={
+                <AuthLayout>
+                  <ForgotPasswordPage />
+                </AuthLayout>
+              }
+            />
+            <Route
+              path="/reset-password"
+              element={
+                <AuthLayout>
+                  <ResetPasswordPage />
                 </AuthLayout>
               }
             />

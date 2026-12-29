@@ -1,6 +1,8 @@
 export interface ApiError {
   status: number | null;
   message: string;
+  code?: string;
+  retryAfterSeconds?: number;
   details?: unknown;
   isNetworkError: boolean;
 }

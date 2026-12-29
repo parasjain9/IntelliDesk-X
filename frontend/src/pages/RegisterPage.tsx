@@ -71,13 +71,30 @@ export function RegisterPage() {
     setIsSubmitting(true);
     try {
       const normalizedEmail = email.trim().toLowerCase();
-      await register({
+      const result = await register({
         full_name: fullName.trim(),
         email: normalizedEmail,
         password,
       });
 
-      // Automatically sign in using the newly created credentials.
+      if (result.requires_email_verification) {
+        showToast({
+          variant: "info",
+          title: "Verify your email",
+          description:
+            "We sent a 6-digit verification code to your inbox. Enter it to activate your account.",
+        });
+        navigate("/verify-email", {
+          replace: true,
+          state: {
+            email: normalizedEmail,
+            cooldownSeconds: result.resend_cooldown_seconds ?? 30,
+          },
+        });
+        return;
+      }
+
+      // Verification disabled: preserve automatic sign-in behavior.
       await login({
         email: normalizedEmail,
         password,

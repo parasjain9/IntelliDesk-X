@@ -1,4 +1,12 @@
-import { AlertCircle, ArrowRight, Eye, EyeOff, Lock, Mail } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowRight,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Lock,
+  Mail,
+} from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 
@@ -11,6 +19,8 @@ import type { ApiError } from "@/types/api";
 
 interface LocationState {
   from?: { pathname?: string };
+  email?: string;
+  notice?: string;
 }
 
 export function LoginPage() {
@@ -21,10 +31,14 @@ export function LoginPage() {
   const state = location.state as LocationState | null;
   const redirectTo = state?.from?.pathname || "/";
 
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(state?.email ?? "");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [needsVerificationEmail, setNeedsVerificationEmail] = useState<string | null>(
+    null,
+  );
+  const [notice, setNotice] = useState<string | null>(state?.notice ?? null);
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -46,12 +60,15 @@ export function LoginPage() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError(null);
+    setNotice(null);
+    setNeedsVerificationEmail(null);
     if (!validate()) return;
 
+    const normalizedEmail = email.trim().toLowerCase();
     setIsSubmitting(true);
     try {
       const user = await login({
-        email: email.trim().toLowerCase(),
+        email: normalizedEmail,
         password,
       });
       showToast({
@@ -62,7 +79,15 @@ export function LoginPage() {
       navigate(redirectTo, { replace: true });
     } catch (err) {
       const apiError = err as ApiError;
-      setFormError(apiError.message || "Unable to sign in. Please try again.");
+      if (apiError.status === 403 && apiError.code === "email_not_verified") {
+        setNeedsVerificationEmail(normalizedEmail);
+        setFormError(
+          apiError.message ||
+            "Your email address is not verified yet. Please enter your 6-digit verification code.",
+        );
+      } else {
+        setFormError(apiError.message || "Unable to sign in. Please try again.");
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -79,13 +104,48 @@ export function LoginPage() {
         </p>
       </div>
 
+      {notice && !formError && (
+        <div
+          role="status"
+          className="mb-5 flex items-start gap-2.5 rounded-lg border border-teal-200 bg-success-soft px-3.5 py-2.5 text-xs font-medium text-teal-800"
+        >
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+          <span>{notice}</span>
+        </div>
+      )}
+
       {formError && (
         <div
           role="alert"
-          className="mb-5 flex items-start gap-2.5 rounded-lg border border-rose-200 bg-danger-soft px-3.5 py-2.5 text-xs font-medium text-rose-800"
+          className={
+            needsVerificationEmail
+              ? "mb-5 space-y-2 rounded-lg border border-amber-200 bg-warning-soft px-3.5 py-2.5 text-xs font-medium text-amber-900"
+              : "mb-5 flex items-start gap-2.5 rounded-lg border border-rose-200 bg-danger-soft px-3.5 py-2.5 text-xs font-medium text-rose-800"
+          }
         >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
-          <span>{formError}</span>
+          <div className="flex items-start gap-2.5">
+            <AlertCircle
+              className={
+                needsVerificationEmail
+                  ? "mt-0.5 h-4 w-4 shrink-0 text-warning"
+                  : "mt-0.5 h-4 w-4 shrink-0 text-danger"
+              }
+            />
+            <span>{formError}</span>
+          </div>
+          {needsVerificationEmail && (
+            <button
+              type="button"
+              onClick={() =>
+                navigate("/verify-email", {
+                  state: { email: needsVerificationEmail },
+                })
+              }
+              className="ml-6 cursor-pointer font-semibold text-accent underline-offset-2 hover:underline"
+            >
+              Verify your email
+            </button>
+          )}
         </div>
       )}
 
@@ -138,12 +198,21 @@ export function LoginPage() {
           disabled={isSubmitting}
         />
 
+        <div className="flex justify-end">
+          <Link
+            to="/forgot-password"
+            className="text-xs font-medium text-accent transition-colors hover:text-accent-hover"
+          >
+            Forgot password?
+          </Link>
+        </div>
+
         <Button
           type="submit"
           size="lg"
           isLoading={isSubmitting}
           rightIcon={<ArrowRight className="h-4 w-4" />}
-          className="mt-2 w-full"
+          className="mt-1 w-full"
         >
           Sign in
         </Button>
