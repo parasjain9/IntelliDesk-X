@@ -6,6 +6,8 @@ class UserModel {
     required this.email,
     required this.role,
     required this.isActive,
+    this.isEmailVerified = false,
+    this.emailVerifiedAt,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -15,6 +17,8 @@ class UserModel {
   final String email;
   final String role;
   final bool isActive;
+  final bool isEmailVerified;
+  final DateTime? emailVerifiedAt;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -55,12 +59,18 @@ class UserModel {
       throw const FormatException('Invalid UserResponse payload.');
     }
 
+    final isEmailVerified = json['is_email_verified'];
+    final emailVerifiedAt = json['email_verified_at'];
+
     return UserModel(
       id: id,
       fullName: fullName,
       email: email,
       role: role,
       isActive: isActive,
+      isEmailVerified: isEmailVerified is bool ? isEmailVerified : false,
+      emailVerifiedAt:
+          emailVerifiedAt is String ? DateTime.tryParse(emailVerifiedAt) : null,
       createdAt: DateTime.parse(createdAt),
       updatedAt: DateTime.parse(updatedAt),
     );

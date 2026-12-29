@@ -10,6 +10,12 @@ enum AuthStatus {
   authenticated,
 }
 
+enum RegisterOutcome {
+  failed,
+  authenticated,
+  verificationRequired,
+}
+
 /// Manages authentication lifecycle and session state without UI navigation logic.
 class AuthController extends ChangeNotifier {
   AuthController({required this._repository});
@@ -21,6 +27,9 @@ class AuthController extends ChangeNotifier {
   bool _isBusy = false;
   String? _errorMessage;
   String? _successMessage;
+  String? _needsVerificationEmail;
+  String? _pendingVerificationEmail;
+  int _pendingResendCooldownSeconds = 0;
 
   AuthStatus get status => _status;
   UserModel? get user => _user;
@@ -29,11 +38,27 @@ class AuthController extends ChangeNotifier {
   bool get isBusy => _isBusy;
   String? get errorMessage => _errorMessage;
   String? get successMessage => _successMessage;
+  String? get needsVerificationEmail => _needsVerificationEmail;
+  String? get pendingVerificationEmail => _pendingVerificationEmail;
+  int get pendingResendCooldownSeconds => _pendingResendCooldownSeconds;
 
-  void clearMessages() {
-    if (_errorMessage == null && _successMessage == null) return;
+  void clearMessages({bool clearVerificationHint = true}) {
+    final nothingToClear = _errorMessage == null &&
+        _successMessage == null &&
+        (!clearVerificationHint || _needsVerificationEmail == null);
+    if (nothingToClear) return;
     _errorMessage = null;
     _successMessage = null;
+    if (clearVerificationHint) {
+      _needsVerificationEmail = null;
+    }
+    notifyListeners();
+  }
+
+  void setSuccessNotice(String message) {
+    _errorMessage = null;
+    _needsVerificationEmail = null;
+    _successMessage = message;
     notifyListeners();
   }
 
@@ -41,6 +66,7 @@ class AuthController extends ChangeNotifier {
     _status = AuthStatus.initializing;
     _errorMessage = null;
     _successMessage = null;
+    _needsVerificationEmail = null;
     notifyListeners();
 
     try {
@@ -71,6 +97,7 @@ class AuthController extends ChangeNotifier {
     _isBusy = true;
     _errorMessage = null;
     _successMessage = null;
+    _needsVerificationEmail = null;
     notifyListeners();
 
     try {
@@ -80,10 +107,16 @@ class AuthController extends ChangeNotifier {
       _isBusy = false;
       notifyListeners();
       return true;
+    } on AuthFailure catch (err) {
+      _errorMessage = err.message;
+      if (err.isEmailNotVerified) {
+        _needsVerificationEmail = email.trim().toLowerCase();
+      }
     } on AppFailure catch (err) {
       _errorMessage = err.message;
     } on FormatException {
-      _errorMessage = 'Received an invalid authentication response from the server.';
+      _errorMessage =
+          'Received an invalid authentication response from the server.';
     } catch (_) {
       _errorMessage = 'Unable to sign in right now. Please try again.';
     }
@@ -93,8 +126,12 @@ class AuthController extends ChangeNotifier {
     return false;
   }
 
-  /// Registers a customer account and signs them in on success.
-  Future<bool> register({
+  /// Registers a customer account.
+  ///
+  /// When email verification is enabled on the backend, does NOT auto-login and
+  /// returns [RegisterOutcome.verificationRequired]. Otherwise logs in
+  /// automatically and returns [RegisterOutcome.authenticated].
+  Future<RegisterOutcome> register({
     required String fullName,
     required String email,
     required String password,
@@ -102,28 +139,178 @@ class AuthController extends ChangeNotifier {
     _isBusy = true;
     _errorMessage = null;
     _successMessage = null;
+    _needsVerificationEmail = null;
+    notifyListeners();
+
+    final normalizedEmail = email.trim().toLowerCase();
+    try {
+      final result = await _repository.register(
+        fullName: fullName,
+        email: normalizedEmail,
+        password: password,
+      );
+
+      if (result.requiresEmailVerification) {
+        _pendingVerificationEmail = normalizedEmail;
+        _pendingResendCooldownSeconds = result.resendCooldownSeconds ?? 30;
+        _successMessage = result.message;
+        _isBusy = false;
+        notifyListeners();
+        return RegisterOutcome.verificationRequired;
+      }
+
+      _successMessage = result.message;
+      final user = await _repository.login(
+        email: normalizedEmail,
+        password: password,
+      );
+      _user = user;
+      _status = AuthStatus.authenticated;
+      _isBusy = false;
+      notifyListeners();
+      return RegisterOutcome.authenticated;
+    } on AppFailure catch (err) {
+      _errorMessage = err.message;
+    } on FormatException {
+      _errorMessage =
+          'Received an invalid registration response from the server.';
+    } catch (_) {
+      _errorMessage =
+          'Unable to create your account right now. Please try again.';
+    }
+
+    _isBusy = false;
+    notifyListeners();
+    return RegisterOutcome.failed;
+  }
+
+  Future<bool> verifyEmail({
+    required String email,
+    required String otpCode,
+  }) async {
+    _isBusy = true;
+    _errorMessage = null;
+    _successMessage = null;
     notifyListeners();
 
     try {
-      await _repository.register(
-        fullName: fullName,
+      final result = await _repository.verifyEmail(
         email: email,
-        password: password,
+        otpCode: otpCode,
       );
-      _successMessage = 'Account created successfully.';
-
-      final user = await _repository.login(email: email, password: password);
-      _user = user;
-      _status = AuthStatus.authenticated;
+      _pendingVerificationEmail = null;
+      _pendingResendCooldownSeconds = 0;
+      _needsVerificationEmail = null;
+      _successMessage = result.message;
       _isBusy = false;
       notifyListeners();
       return true;
     } on AppFailure catch (err) {
       _errorMessage = err.message;
     } on FormatException {
-      _errorMessage = 'Received an invalid registration response from the server.';
+      _errorMessage =
+          'Received an invalid verification response from the server.';
     } catch (_) {
-      _errorMessage = 'Unable to create your account right now. Please try again.';
+      _errorMessage = 'Unable to verify your email right now. Please try again.';
+    }
+
+    _isBusy = false;
+    notifyListeners();
+    return false;
+  }
+
+  /// Requests a replacement 6-digit OTP.
+  ///
+  /// Returns `(success, cooldownSeconds)` where `cooldownSeconds` is populated
+  /// both on success and on HTTP 429 `Retry-After` responses.
+  Future<({bool success, int? cooldownSeconds})> resendVerificationOtp({
+    required String email,
+  }) async {
+    _isBusy = true;
+    _errorMessage = null;
+    _successMessage = null;
+    notifyListeners();
+
+    try {
+      final result = await _repository.resendVerificationOtp(email: email);
+      _successMessage = result.message;
+      _isBusy = false;
+      notifyListeners();
+      return (success: true, cooldownSeconds: result.resendCooldownSeconds);
+    } on ApiFailure catch (err) {
+      _errorMessage = err.message;
+      _isBusy = false;
+      notifyListeners();
+      return (
+        success: false,
+        cooldownSeconds: err.statusCode == 429 ? err.retryAfterSeconds : null,
+      );
+    } on AppFailure catch (err) {
+      _errorMessage = err.message;
+    } on FormatException {
+      _errorMessage =
+          'Received an invalid response from the server. Please try again.';
+    } catch (_) {
+      _errorMessage = 'Unable to resend the verification code right now.';
+    }
+
+    _isBusy = false;
+    notifyListeners();
+    return (success: false, cooldownSeconds: null);
+  }
+
+  Future<String?> forgotPassword({required String email}) async {
+    _isBusy = true;
+    _errorMessage = null;
+    _successMessage = null;
+    notifyListeners();
+
+    try {
+      final result = await _repository.forgotPassword(email: email);
+      _successMessage = result.message;
+      _isBusy = false;
+      notifyListeners();
+      return result.message;
+    } on AppFailure catch (err) {
+      _errorMessage = err.message;
+    } on FormatException {
+      _errorMessage =
+          'Received an invalid response from the server. Please try again.';
+    } catch (_) {
+      _errorMessage =
+          'Unable to process your password reset request right now.';
+    }
+
+    _isBusy = false;
+    notifyListeners();
+    return null;
+  }
+
+  Future<bool> resetPassword({
+    required String token,
+    required String newPassword,
+  }) async {
+    _isBusy = true;
+    _errorMessage = null;
+    _successMessage = null;
+    notifyListeners();
+
+    try {
+      final result = await _repository.resetPassword(
+        token: token,
+        newPassword: newPassword,
+      );
+      _successMessage = result.message;
+      _isBusy = false;
+      notifyListeners();
+      return true;
+    } on AppFailure catch (err) {
+      _errorMessage = err.message;
+    } on FormatException {
+      _errorMessage =
+          'Received an invalid response from the server. Please try again.';
+    } catch (_) {
+      _errorMessage = 'Unable to reset your password right now. Please try again.';
     }
 
     _isBusy = false;
@@ -137,6 +324,9 @@ class AuthController extends ChangeNotifier {
     _status = AuthStatus.unauthenticated;
     _errorMessage = null;
     _successMessage = null;
+    _needsVerificationEmail = null;
+    _pendingVerificationEmail = null;
+    _pendingResendCooldownSeconds = 0;
     notifyListeners();
   }
 }

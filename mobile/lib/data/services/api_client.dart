@@ -109,13 +109,46 @@ class ApiClient {
     }
 
     final message = _extractErrorMessage(parsed, statusCode);
+    final code = _extractErrorCode(parsed);
+    final retryAfterSeconds = _extractRetryAfter(response.headers);
     if (statusCode == 401 || statusCode == 403 || statusCode == 409) {
-      throw AuthFailure(message, statusCode: statusCode);
+      throw AuthFailure(
+        message,
+        statusCode: statusCode,
+        code: code,
+        retryAfterSeconds: retryAfterSeconds,
+      );
     }
     if (statusCode == 422) {
       throw ValidationFailure(message);
     }
-    throw ApiFailure(message, statusCode: statusCode);
+    throw ApiFailure(
+      message,
+      statusCode: statusCode,
+      retryAfterSeconds: retryAfterSeconds,
+    );
+  }
+
+  String? _extractErrorCode(dynamic parsed) {
+    if (parsed is Map<String, dynamic>) {
+      final code = parsed['code'];
+      if (code is String && code.trim().isNotEmpty) {
+        return code.trim();
+      }
+    }
+    return null;
+  }
+
+  int? _extractRetryAfter(Map<String, String> headers) {
+    for (final entry in headers.entries) {
+      if (entry.key.toLowerCase() == 'retry-after') {
+        final parsed = int.tryParse(entry.value.trim());
+        if (parsed != null && parsed > 0) {
+          return parsed;
+        }
+      }
+    }
+    return null;
   }
 
   dynamic _tryDecodeJson(String body) {

@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:intellidesk_x/app/router.dart';
 import 'package:intellidesk_x/core/constants/app_constants.dart';
-import 'package:intellidesk_x/core/theme/app_colors.dart';
+import 'package:intellidesk_x/features/authentication/presentation/auth_banner.dart';
 import 'package:intellidesk_x/features/authentication/presentation/auth_scope.dart';
 import 'package:intellidesk_x/features/authentication/presentation/auth_shell.dart';
 import 'package:intellidesk_x/features/authentication/utils/auth_validators.dart';
@@ -51,6 +51,8 @@ class _LoginScreenState extends State<LoginScreen> {
             listenable: controller,
             builder: (context, _) {
               final error = controller.errorMessage;
+              final success = controller.successMessage;
+              final unverifiedEmail = controller.needsVerificationEmail;
               final busy = controller.isBusy;
 
               return Form(
@@ -70,7 +72,29 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 20),
                     if (error != null) ...[
-                      _AuthBanner(message: error, isError: true),
+                      AuthBanner(
+                        message: error,
+                        tone: unverifiedEmail != null
+                            ? AuthBannerTone.warning
+                            : AuthBannerTone.error,
+                        actionLabel:
+                            unverifiedEmail != null ? 'Verify your email' : null,
+                        actionKey: const Key('login_verify_email_button'),
+                        onAction: unverifiedEmail == null
+                            ? null
+                            : () {
+                                controller.clearMessages();
+                                Navigator.of(context).pushNamed(
+                                  AppRoutes.verifyEmail,
+                                  arguments: VerifyEmailRouteArgs(
+                                    email: unverifiedEmail,
+                                  ),
+                                );
+                              },
+                      ),
+                      const SizedBox(height: 16),
+                    ] else if (success != null) ...[
+                      AuthBanner(message: success, tone: AuthBannerTone.success),
                       const SizedBox(height: 16),
                     ],
                     Text('Email address', style: theme.textTheme.labelLarge),
@@ -101,12 +125,17 @@ class _LoginScreenState extends State<LoginScreen> {
                       onFieldSubmitted: (_) => _submit(),
                       decoration: InputDecoration(
                         hintText: 'Enter your password',
-                        prefixIcon: const Icon(Icons.lock_outline_rounded, size: 19),
+                        prefixIcon:
+                            const Icon(Icons.lock_outline_rounded, size: 19),
                         suffixIcon: IconButton(
                           key: const Key('login_toggle_password'),
-                          tooltip: _obscurePassword ? 'Show password' : 'Hide password',
+                          tooltip: _obscurePassword
+                              ? 'Show password'
+                              : 'Hide password',
                           onPressed: () {
-                            setState(() => _obscurePassword = !_obscurePassword);
+                            setState(
+                              () => _obscurePassword = !_obscurePassword,
+                            );
                           },
                           icon: Icon(
                             _obscurePassword
@@ -118,7 +147,22 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       validator: AuthValidators.validateLoginPassword,
                     ),
-                    const SizedBox(height: 22),
+                    const SizedBox(height: 4),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        key: const Key('go_to_forgot_password_button'),
+                        onPressed: busy
+                            ? null
+                            : () {
+                                controller.clearMessages();
+                                Navigator.of(context)
+                                    .pushNamed(AppRoutes.forgotPassword);
+                              },
+                        child: const Text('Forgot password?'),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
                     SizedBox(
                       height: 46,
                       child: FilledButton(
@@ -152,7 +196,8 @@ class _LoginScreenState extends State<LoginScreen> {
                               ? null
                               : () {
                                   controller.clearMessages();
-                                  Navigator.of(context).pushNamed(AppRoutes.register);
+                                  Navigator.of(context)
+                                      .pushNamed(AppRoutes.register);
                                 },
                           child: const Text('Create account'),
                         ),
@@ -164,43 +209,6 @@ class _LoginScreenState extends State<LoginScreen> {
             },
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _AuthBanner extends StatelessWidget {
-  const _AuthBanner({required this.message, required this.isError});
-
-  final String message;
-  final bool isError;
-
-  @override
-  Widget build(BuildContext context) {
-    final bg = isError ? AppColors.dangerSoft : AppColors.successSoft;
-    final fg = isError ? AppColors.danger : AppColors.success;
-    final border = isError ? const Color(0xFFFECDD3) : const Color(0xFF99F6E4);
-    final icon = isError ? Icons.error_outline_rounded : Icons.check_circle_outline_rounded;
-
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(AppConstants.radiusSm),
-        border: Border.all(color: border),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: fg, size: 18),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              message,
-              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: fg),
-            ),
-          ),
-        ],
       ),
     );
   }

@@ -1,5 +1,6 @@
 import 'package:intellidesk_x/core/utils/app_error.dart';
 import 'package:intellidesk_x/data/models/auth_requests.dart';
+import 'package:intellidesk_x/data/models/auth_responses.dart';
 import 'package:intellidesk_x/data/models/user_model.dart';
 import 'package:intellidesk_x/data/services/auth_api_service.dart';
 import 'package:intellidesk_x/data/services/secure_token_storage.dart';
@@ -28,7 +29,7 @@ class AuthRepository {
     return response.user;
   }
 
-  Future<UserModel> register({
+  Future<RegisterResponse> register({
     required String fullName,
     required String email,
     required String password,
@@ -39,6 +40,38 @@ class AuthRepository {
         email: email,
         password: password,
       ),
+    );
+  }
+
+  Future<VerifyEmailResponse> verifyEmail({
+    required String email,
+    required String otpCode,
+  }) {
+    return _apiService.verifyEmail(
+      VerifyEmailRequest(email: email, otpCode: otpCode),
+    );
+  }
+
+  Future<ResendVerificationOtpResponse> resendVerificationOtp({
+    required String email,
+  }) {
+    return _apiService.resendVerificationOtp(
+      ResendVerificationOtpRequest(email: email),
+    );
+  }
+
+  Future<AuthMessageResponse> forgotPassword({
+    required String email,
+  }) {
+    return _apiService.forgotPassword(ForgotPasswordRequest(email: email));
+  }
+
+  Future<AuthMessageResponse> resetPassword({
+    required String token,
+    required String newPassword,
+  }) {
+    return _apiService.resetPassword(
+      ResetPasswordRequest(token: token, newPassword: newPassword),
     );
   }
 

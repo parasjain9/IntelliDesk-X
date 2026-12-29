@@ -29,22 +29,29 @@ final class AuthFailure extends AppFailure {
   const AuthFailure(
     super.message, {
     this.statusCode,
+    this.code,
+    this.retryAfterSeconds,
     super.cause,
   });
 
   final int? statusCode;
+  final String? code;
+  final int? retryAfterSeconds;
 
   bool get isUnauthorized => statusCode == 401;
   bool get isForbidden => statusCode == 403;
   bool get isConflict => statusCode == 409;
+  bool get isEmailNotVerified => statusCode == 403 && code == 'email_not_verified';
 }
 
 final class ApiFailure extends AppFailure {
   const ApiFailure(
     super.message, {
     this.statusCode,
+    this.retryAfterSeconds,
     super.cause,
   });
 
   final int? statusCode;
+  final int? retryAfterSeconds;
 }
