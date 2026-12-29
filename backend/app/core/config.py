@@ -4,6 +4,7 @@ from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+_BACKEND_DIR = Path(__file__).resolve().parents[2]
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -29,6 +30,24 @@ class Settings(BaseSettings):
     jwt_secret_key: str | None = None
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = 30
+
+    # Email & Resend delivery configuration (no hardcoded API keys).
+    # Keep EMAIL_VERIFICATION_ENABLED=false in local development without a verified domain.
+    email_verification_enabled: bool = False
+    resend_api_key: str | None = None
+    resend_from_email: str | None = None
+    resend_api_base_url: str = "https://api.resend.com"
+    email_timeout_seconds: float = 10.0
+
+    # Email OTP verification policy.
+    email_otp_expire_minutes: int = 10
+    email_otp_max_attempts: int = 5
+    email_otp_resend_cooldown_seconds: int = 30
+
+    # Password reset link policy.
+    password_reset_expire_minutes: int = 30
+    password_reset_cooldown_seconds: int = 60
+    frontend_base_url: str = "http://localhost:5173"
 
     # Queue classification model artifact path (defaults relative to repo root).
     queue_model_path: str = "ml/artifacts/queue_tfidf_linear_svc_balanced.joblib"
@@ -65,7 +84,8 @@ class Settings(BaseSettings):
     llm_temperature: float = 0.2
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        # Load repository-root .env regardless of cwd, allowing optional backend/.env overrides.
+        env_file=(_REPO_ROOT / ".env", _BACKEND_DIR / ".env"),
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",

@@ -1,14 +1,18 @@
+import logging
 from collections.abc import Generator
 from datetime import timedelta
+from pathlib import Path
+from unittest.mock import patch
 
 import jwt
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import event
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 import app.models  # noqa: F401
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.database import Base, create_db_engine, create_session_factory, get_db
 from app.main import create_app
 from app.models.ticket import Ticket
@@ -27,6 +31,7 @@ def env(
     monkeypatch.setenv("JWT_SECRET_KEY", TEST_JWT_SECRET)
     monkeypatch.setenv("JWT_ALGORITHM", "HS256")
     monkeypatch.setenv("JWT_ACCESS_TOKEN_EXPIRE_MINUTES", "30")
+    monkeypatch.setenv("EMAIL_VERIFICATION_ENABLED", "false")
     get_settings.cache_clear()
 
     engine = create_db_engine("sqlite:///:memory:")
@@ -289,7 +294,7 @@ def test_expired_jwt_rejected(
 def test_missing_jwt_secret_fails_closed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv("JWT_SECRET_KEY", raising=False)
+    monkeypatch.setenv("JWT_SECRET_KEY", "")
     get_settings.cache_clear()
     try:
         dummy_user = User(id=1, full_name="Test", email="t@example.com", role="customer")
@@ -297,6 +302,50 @@ def test_missing_jwt_secret_fails_closed(
             auth_service.create_access_token(dummy_user)
     finally:
         get_settings.cache_clear()
+
+
+def test_settings_loads_repo_root_env_regardless_of_cwd() -> None:
+    env_files = Settings.model_config.get("env_file")
+    assert isinstance(env_files, tuple)
+    resolved_paths = [Path(p).resolve() for p in env_files]
+    repo_root = Path(__file__).resolve().parents[2]
+    assert repo_root / ".env" in resolved_paths
+    assert repo_root / "backend" / ".env" in resolved_paths
+
+
+def test_register_database_error_returns_500_and_logs_safely(
+    env: tuple[TestClient, sessionmaker[Session]],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client, _ = env
+    db_exc = OperationalError(
+        "INSERT INTO users ...",
+        {"password_hash": "$argon2id$SECRET_HASH_MUST_NOT_LOG", "email": "x@example.com"},
+        Exception("role 'postgres' does not exist"),
+    )
+
+    with (
+        caplog.at_level(logging.ERROR, logger="app.api.routes.auth"),
+        patch("app.services.auth_service.register_user", side_effect=db_exc),
+    ):
+        response = client.post(
+            "/api/v1/auth/register",
+            json={
+                "full_name": "Safe Log User",
+                "email": "safelog@example.com",
+                "password": "SuperSecretPassword123!",
+            },
+        )
+
+    assert response.status_code == 500
+    assert response.json() == {
+        "detail": "A database error occurred while processing the request."
+    }
+    log_text = caplog.text
+    assert "error_type=OperationalError" in log_text
+    assert "SuperSecretPassword123!" not in log_text
+    assert "SECRET_HASH_MUST_NOT_LOG" not in log_text
+    assert "password_hash" not in log_text
 
 
 def test_inactive_user_restrictions(

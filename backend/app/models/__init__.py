@@ -1,6 +1,15 @@
+from app.models.email_verification_otp import EmailVerificationOTP
 from app.models.incident import Incident
 from app.models.knowledge_chunk import KnowledgeChunk
+from app.models.password_reset_token import PasswordResetToken
 from app.models.ticket import Ticket
 from app.models.user import User
 
-__all__ = ["User", "Ticket", "Incident", "KnowledgeChunk"]
+__all__ = [
+    "User",
+    "Ticket",
+    "Incident",
+    "KnowledgeChunk",
+    "EmailVerificationOTP",
+    "PasswordResetToken",
+]

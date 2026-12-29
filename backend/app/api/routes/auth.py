@@ -1,41 +1,287 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+import logging
+import traceback
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import get_current_active_user
 from app.models.user import User
-from app.schemas.auth import TokenResponse, UserLogin, UserRegister, UserResponse
+from app.schemas.auth import (
+    ForgotPasswordRequest,
+    ForgotPasswordResponse,
+    RegisterResponse,
+    ResendVerificationOTPRequest,
+    ResendVerificationOTPResponse,
+    ResetPasswordRequest,
+    ResetPasswordResponse,
+    TokenResponse,
+    UserLogin,
+    UserRegister,
+    UserResponse,
+    VerifyEmailRequest,
+    VerifyEmailResponse,
+)
 from app.services import auth_service
-from app.services.auth_service import AuthConfigError, DuplicateEmailError
+from app.services.auth_service import (
+    AuthConfigError,
+    DuplicateEmailError,
+    EmailAlreadyVerifiedError,
+    InvalidOTPError,
+    InvalidResetTokenError,
+    OTPCooldownError,
+    OTPExpiredError,
+    OTPMaxAttemptsError,
+    RateLimitExceededError,
+    ResetTokenExpiredError,
+    forgot_password_rate_limiter,
+)
+from app.services.email_service import EmailConfigurationError, EmailDeliveryError
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+logger = logging.getLogger(__name__)
 
 _DATABASE_ERROR_DETAIL = "A database error occurred while processing the request."
+_EMAIL_UNAVAILABLE_DETAIL = (
+    "Unable to send verification email right now. Please try again later."
+)
+_RESET_EMAIL_UNAVAILABLE_DETAIL = (
+    "Unable to send password reset email right now. Please try again later."
+)
+_FORGOT_PASSWORD_GENERIC_MESSAGE = (
+    "If an account exists for that email address, a password reset link has been sent."
+)
+
+
+def _log_database_error(operation: str, exc: SQLAlchemyError) -> None:
+    """Log safe database failure diagnostics without exposing SQL parameters or secrets."""
+    orig = getattr(exc, "orig", None)
+    orig_type = type(orig).__name__ if orig is not None else "None"
+    sqlstate = getattr(orig, "sqlstate", None)
+    diag = getattr(orig, "diag", None)
+    primary_msg = getattr(diag, "message_primary", None)
+    tb = "".join(traceback.format_tb(exc.__traceback__))
+
+    logger.error(
+        "Database error during auth.%s: error_type=%s orig_type=%s sqlstate=%s message=%s\n%s",
+        operation,
+        type(exc).__name__,
+        orig_type,
+        sqlstate,
+        primary_msg or "unavailable",
+        tb,
+    )
 
 
 @router.post(
     "/register",
-    response_model=UserResponse,
+    response_model=RegisterResponse,
     status_code=status.HTTP_201_CREATED,
 )
 def register(
     payload: UserRegister,
     db: Session = Depends(get_db),
-) -> UserResponse:
-    """Register a new customer account."""
+) -> RegisterResponse:
+    """Register a new customer account, sending an OTP when email verification is enabled."""
     try:
-        return auth_service.register_user(db, payload)
+        user, requires_verification, cooldown_seconds = auth_service.register_user(
+            db, payload
+        )
     except DuplicateEmailError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         ) from None
-    except SQLAlchemyError:
+    except (EmailConfigurationError, EmailDeliveryError):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=_EMAIL_UNAVAILABLE_DETAIL,
+        ) from None
+    except SQLAlchemyError as exc:
+        _log_database_error("register", exc)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=_DATABASE_ERROR_DETAIL,
         ) from None
+
+    base = UserResponse.model_validate(user)
+    message = (
+        "Account created. Please check your email for the 6-digit verification code."
+        if requires_verification
+        else "Account created successfully."
+    )
+    return RegisterResponse(
+        **base.model_dump(),
+        requires_email_verification=requires_verification,
+        message=message,
+        resend_cooldown_seconds=cooldown_seconds,
+    )
+
+
+@router.post(
+    "/verify-email",
+    response_model=VerifyEmailResponse,
+    status_code=status.HTTP_200_OK,
+)
+def verify_email(
+    payload: VerifyEmailRequest,
+    db: Session = Depends(get_db),
+) -> VerifyEmailResponse:
+    """Verify a user's email address using a 6-digit single-use OTP."""
+    try:
+        user = auth_service.verify_email_otp(
+            db,
+            email=str(payload.email),
+            otp_code=payload.otp_code,
+        )
+    except EmailAlreadyVerifiedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from None
+    except (InvalidOTPError, OTPExpiredError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from None
+    except OTPMaxAttemptsError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(exc),
+        ) from None
+    except SQLAlchemyError as exc:
+        _log_database_error("verify_email", exc)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=_DATABASE_ERROR_DETAIL,
+        ) from None
+
+    return VerifyEmailResponse(
+        message="Email address verified successfully.",
+        email=user.email,
+        is_email_verified=user.is_email_verified,
+        email_verified_at=user.email_verified_at,
+    )
+
+
+@router.post(
+    "/resend-verification-otp",
+    response_model=ResendVerificationOTPResponse,
+    status_code=status.HTTP_200_OK,
+)
+def resend_verification_otp(
+    payload: ResendVerificationOTPRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> ResendVerificationOTPResponse:
+    """Send a replacement 6-digit verification OTP subject to the resend cooldown."""
+    try:
+        cooldown_seconds = auth_service.resend_verification_otp(
+            db,
+            email=str(payload.email),
+        )
+    except EmailAlreadyVerifiedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from None
+    except OTPCooldownError as exc:
+        response.headers["Retry-After"] = str(exc.retry_after_seconds)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(exc),
+            headers={"Retry-After": str(exc.retry_after_seconds)},
+        ) from None
+    except (EmailConfigurationError, EmailDeliveryError):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=_EMAIL_UNAVAILABLE_DETAIL,
+        ) from None
+    except SQLAlchemyError as exc:
+        _log_database_error("resend_verification_otp", exc)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=_DATABASE_ERROR_DETAIL,
+        ) from None
+
+    return ResendVerificationOTPResponse(
+        message="If the account requires verification, a new 6-digit code has been sent.",
+        resend_cooldown_seconds=cooldown_seconds,
+    )
+
+
+@router.post(
+    "/forgot-password",
+    response_model=ForgotPasswordResponse,
+    status_code=status.HTTP_200_OK,
+)
+def forgot_password(
+    payload: ForgotPasswordRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> ForgotPasswordResponse:
+    """Request a single-use password reset link email without revealing account existence."""
+    client_key = request.client.host if request.client else "unknown"
+    try:
+        forgot_password_rate_limiter.check_and_record(client_key)
+    except RateLimitExceededError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(exc),
+            headers={"Retry-After": str(exc.retry_after_seconds)},
+        ) from None
+
+    try:
+        auth_service.request_password_reset(db, email=str(payload.email))
+    except (EmailConfigurationError, EmailDeliveryError):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=_RESET_EMAIL_UNAVAILABLE_DETAIL,
+        ) from None
+    except SQLAlchemyError as exc:
+        _log_database_error("forgot_password", exc)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=_DATABASE_ERROR_DETAIL,
+        ) from None
+
+    return ForgotPasswordResponse(message=_FORGOT_PASSWORD_GENERIC_MESSAGE)
+
+
+@router.post(
+    "/reset-password",
+    response_model=ResetPasswordResponse,
+    status_code=status.HTTP_200_OK,
+)
+def reset_password(
+    payload: ResetPasswordRequest,
+    db: Session = Depends(get_db),
+) -> ResetPasswordResponse:
+    """Reset a user's password using a valid single-use reset token."""
+    try:
+        auth_service.reset_password(
+            db,
+            raw_token=payload.token,
+            new_password=payload.new_password,
+        )
+    except (InvalidResetTokenError, ResetTokenExpiredError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from None
+    except SQLAlchemyError as exc:
+        _log_database_error("reset_password", exc)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=_DATABASE_ERROR_DETAIL,
+        ) from None
+
+    return ResetPasswordResponse(
+        message="Password has been reset successfully. You can now sign in with your new password."
+    )
 
 
 @router.post(
@@ -46,11 +292,12 @@ def register(
 def login(
     payload: UserLogin,
     db: Session = Depends(get_db),
-) -> TokenResponse:
+) -> TokenResponse | JSONResponse:
     """Authenticate a user and return a signed JWT access token."""
     try:
         user = auth_service.authenticate_user(db, str(payload.email), payload.password)
-    except SQLAlchemyError:
+    except SQLAlchemyError as exc:
+        _log_database_error("login", exc)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=_DATABASE_ERROR_DETAIL,
@@ -67,6 +314,19 @@ def login(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Inactive user account.",
+        )
+
+    if get_settings().email_verification_enabled and not user.is_email_verified:
+        return JSONResponse(
+            status_code=status.HTTP_403_FORBIDDEN,
+            content={
+                "detail": (
+                    "Email address is not verified. Please verify your email "
+                    "with the 6-digit code sent to your inbox."
+                ),
+                "code": "email_not_verified",
+            },
+            headers={"X-Auth-Error": "email_not_verified"},
         )
 
     try:
