@@ -5,6 +5,7 @@ import 'package:intellidesk_x/core/constants/app_constants.dart';
 import 'package:intellidesk_x/core/theme/app_colors.dart';
 import 'package:intellidesk_x/core/widgets/brand_mark.dart';
 import 'package:intellidesk_x/core/widgets/responsive_layout.dart';
+import 'package:intellidesk_x/data/models/user_model.dart';
 
 /// Enterprise foundation landing screen for IntelliDesk X Milestone 1.
 ///
@@ -14,9 +15,13 @@ class FoundationScreen extends StatelessWidget {
   const FoundationScreen({
     super.key,
     required this.config,
+    this.user,
+    this.onLogout,
   });
 
   final AppConfig config;
+  final UserModel? user;
+  final VoidCallback? onLogout;
 
   static const List<_ModuleSpec> _plannedModules = [
     _ModuleSpec(
@@ -81,6 +86,10 @@ class FoundationScreen extends StatelessWidget {
                   ),
                   children: [
                     _HeroBanner(isCompact: isCompact, config: config),
+                    if (user != null) ...[
+                      const SizedBox(height: AppConstants.spaceMd),
+                      _SessionCard(user: user!, onLogout: onLogout),
+                    ],
                     const SizedBox(height: AppConstants.spaceLg),
                     Row(
                       children: [
@@ -371,6 +380,80 @@ class _ModuleCard extends StatelessWidget {
             Text(spec.title, style: theme.textTheme.titleMedium),
             const SizedBox(height: 6),
             Text(spec.description, style: theme.textTheme.bodyMedium),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SessionCard extends StatelessWidget {
+  const _SessionCard({
+    required this.user,
+    this.onLogout,
+  });
+
+  final UserModel user;
+  final VoidCallback? onLogout;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircleAvatar(
+                  radius: 20,
+                  backgroundColor: AppColors.indigoSoft,
+                  child: Text(
+                    user.initials,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.indigo,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        user.fullName,
+                        style: theme.textTheme.titleMedium,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        '${user.email} · ${user.displayRole}',
+                        style: theme.textTheme.bodyMedium?.copyWith(fontSize: 12),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (onLogout != null)
+              OutlinedButton.icon(
+                key: const Key('logout_button'),
+                onPressed: onLogout,
+                icon: const Icon(Icons.logout_rounded, size: 16),
+                label: const Text('Sign out'),
+              ),
           ],
         ),
       ),

@@ -1,0 +1,155 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+
+import 'package:intellidesk_x/core/utils/app_error.dart';
+
+/// Centralized HTTP client with timeout, Bearer auth injection, and typed errors.
+///
+/// Never logs passwords, tokens, or Authorization headers.
+class ApiClient {
+  ApiClient({
+    required String baseUrl,
+    http.Client? httpClient,
+    this.timeout = const Duration(seconds: 15),
+  })  : _baseUrl = baseUrl.trim().replaceAll(RegExp(r'/+$'), ''),
+        _httpClient = httpClient ?? http.Client();
+
+  final String _baseUrl;
+  final http.Client _httpClient;
+  final Duration timeout;
+
+  Uri _buildUri(String path) {
+    if (_baseUrl.isEmpty) {
+      throw const ConfigurationFailure(
+        'API_BASE_URL is not configured. Run with --dart-define=API_BASE_URL=<backend-url>.',
+      );
+    }
+    final normalizedPath = path.startsWith('/') ? path : '/$path';
+    return Uri.parse('$_baseUrl$normalizedPath');
+  }
+
+  Map<String, String> _buildHeaders({String? bearerToken}) {
+    final headers = <String, String>{
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+    };
+    if (bearerToken != null && bearerToken.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $bearerToken';
+    }
+    return headers;
+  }
+
+  Future<Map<String, dynamic>> getJson(
+    String path, {
+    String? bearerToken,
+  }) async {
+    final uri = _buildUri(path);
+    final response = await _send(
+      () => _httpClient
+          .get(uri, headers: _buildHeaders(bearerToken: bearerToken))
+          .timeout(timeout),
+    );
+    return _decodeObject(response);
+  }
+
+  Future<Map<String, dynamic>> postJson(
+    String path, {
+    required Map<String, dynamic> body,
+    String? bearerToken,
+  }) async {
+    final uri = _buildUri(path);
+    final response = await _send(
+      () => _httpClient
+          .post(
+            uri,
+            headers: _buildHeaders(bearerToken: bearerToken),
+            body: jsonEncode(body),
+          )
+          .timeout(timeout),
+    );
+    return _decodeObject(response);
+  }
+
+  Future<http.Response> _send(Future<http.Response> Function() request) async {
+    try {
+      return await request();
+    } on TimeoutException catch (err) {
+      throw NetworkFailure(
+        'The request timed out. Please check your connection and try again.',
+        cause: err,
+      );
+    } on SocketException catch (err) {
+      throw NetworkFailure(
+        'Unable to reach the IntelliDesk X server. Please check your connection.',
+        cause: err,
+      );
+    } on http.ClientException catch (err) {
+      throw NetworkFailure(
+        'A network error occurred while contacting the server.',
+        cause: err,
+      );
+    }
+  }
+
+  Map<String, dynamic> _decodeObject(http.Response response) {
+    final statusCode = response.statusCode;
+    final dynamic parsed = _tryDecodeJson(response.body);
+
+    if (statusCode >= 200 && statusCode < 300) {
+      if (parsed is Map<String, dynamic>) {
+        return parsed;
+      }
+      throw ApiFailure(
+        'Received an unexpected response format from the server.',
+        statusCode: statusCode,
+      );
+    }
+
+    final message = _extractErrorMessage(parsed, statusCode);
+    if (statusCode == 401 || statusCode == 403 || statusCode == 409) {
+      throw AuthFailure(message, statusCode: statusCode);
+    }
+    if (statusCode == 422) {
+      throw ValidationFailure(message);
+    }
+    throw ApiFailure(message, statusCode: statusCode);
+  }
+
+  dynamic _tryDecodeJson(String body) {
+    if (body.trim().isEmpty) return null;
+    try {
+      return jsonDecode(body);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  String _extractErrorMessage(dynamic parsed, int statusCode) {
+    if (parsed is Map<String, dynamic>) {
+      final detail = parsed['detail'];
+      if (detail is String && detail.trim().isNotEmpty) {
+        return detail.trim();
+      }
+      if (detail is List && detail.isNotEmpty) {
+        final first = detail.first;
+        if (first is Map<String, dynamic> && first['msg'] is String) {
+          return (first['msg'] as String).trim();
+        }
+      }
+    }
+
+    if (statusCode >= 500) {
+      return 'A server error occurred. Please try again later.';
+    }
+    if (statusCode == 401) {
+      return 'Incorrect email or password.';
+    }
+    if (statusCode == 403) {
+      return 'You do not have permission to perform this action.';
+    }
+    return 'Request failed (HTTP $statusCode).';
+  }
+}

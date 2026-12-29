@@ -20,3 +20,31 @@ final class NetworkFailure extends AppFailure {
 final class UnexpectedFailure extends AppFailure {
   const UnexpectedFailure(super.message, {super.cause});
 }
+
+final class ValidationFailure extends AppFailure {
+  const ValidationFailure(super.message, {super.cause});
+}
+
+final class AuthFailure extends AppFailure {
+  const AuthFailure(
+    super.message, {
+    this.statusCode,
+    super.cause,
+  });
+
+  final int? statusCode;
+
+  bool get isUnauthorized => statusCode == 401;
+  bool get isForbidden => statusCode == 403;
+  bool get isConflict => statusCode == 409;
+}
+
+final class ApiFailure extends AppFailure {
+  const ApiFailure(
+    super.message, {
+    this.statusCode,
+    super.cause,
+  });
+
+  final int? statusCode;
+}
