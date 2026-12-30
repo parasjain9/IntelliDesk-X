@@ -2,9 +2,17 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:intellidesk_x/core/utils/app_error.dart';
+
+const Set<String> _loopbackHosts = {
+  'localhost',
+  '127.0.0.1',
+  '0.0.0.0',
+  '::1',
+};
 
 /// Centralized HTTP client with timeout, Bearer auth injection, and typed errors.
 ///
@@ -14,12 +22,14 @@ class ApiClient {
     required String baseUrl,
     http.Client? httpClient,
     this.timeout = const Duration(seconds: 15),
+    this.requireHttps = kReleaseMode,
   })  : _baseUrl = baseUrl.trim().replaceAll(RegExp(r'/+$'), ''),
         _httpClient = httpClient ?? http.Client();
 
   final String _baseUrl;
   final http.Client _httpClient;
   final Duration timeout;
+  final bool requireHttps;
 
   Uri _buildUri(String path) {
     if (_baseUrl.isEmpty) {
@@ -27,6 +37,32 @@ class ApiClient {
         'API_BASE_URL is not configured. Run with --dart-define=API_BASE_URL=<backend-url>.',
       );
     }
+    final parsedBase = Uri.tryParse(_baseUrl);
+    if (parsedBase == null ||
+        !parsedBase.hasScheme ||
+        !parsedBase.hasAuthority ||
+        (parsedBase.scheme != 'http' && parsedBase.scheme != 'https')) {
+      throw const ConfigurationFailure(
+        'API_BASE_URL must be a valid http:// or https:// URL.',
+      );
+    }
+
+    if (requireHttps) {
+      if (parsedBase.scheme != 'https') {
+        throw const ConfigurationFailure(
+          'API_BASE_URL must use HTTPS in production/release builds.',
+        );
+      }
+      final host = parsedBase.host.trim().toLowerCase();
+      if (host.isEmpty ||
+          _loopbackHosts.contains(host) ||
+          host.endsWith('.localhost')) {
+        throw const ConfigurationFailure(
+          'API_BASE_URL must not target localhost or loopback hosts in production/release builds.',
+        );
+      }
+    }
+
     final normalizedPath = path.startsWith('/') ? path : '/$path';
     return Uri.parse('$_baseUrl$normalizedPath');
   }
@@ -161,6 +197,11 @@ class ApiClient {
   }
 
   String _extractErrorMessage(dynamic parsed, int statusCode) {
+    // Never echo backend error payloads for 5xx responses.
+    if (statusCode >= 500) {
+      return 'A server error occurred. Please try again later.';
+    }
+
     if (parsed is Map<String, dynamic>) {
       final detail = parsed['detail'];
       if (detail is String && detail.trim().isNotEmpty) {
@@ -174,9 +215,6 @@ class ApiClient {
       }
     }
 
-    if (statusCode >= 500) {
-      return 'A server error occurred. Please try again later.';
-    }
     if (statusCode == 401) {
       return 'Incorrect email or password.';
     }

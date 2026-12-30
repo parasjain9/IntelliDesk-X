@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 /// Environment-based configuration foundation for IntelliDesk X mobile.
 ///
 /// Values are provided at compile/run time via `--dart-define`:
@@ -42,6 +44,7 @@ class AppConfig {
   final String apiBaseUrl;
 
   bool get isProduction => environment == AppEnvironment.production;
+  bool get requiresHttps => isProduction || kReleaseMode;
 
   static const String _rawEnv = String.fromEnvironment(
     'APP_ENV',

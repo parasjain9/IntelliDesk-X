@@ -1,0 +1,10 @@
+# IntelliDesk X — Android Release Signing Template
+# Copy this file to `mobile/android/key.properties` (gitignored) and replace placeholders.
+# NEVER commit `key.properties`, `.jks`, `.keystore`, or real passwords to version control.
+# Alternatively, supply these values via CI/CD environment variables:
+#   ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+
+storeFile=/path/to/secure/intellidesk-x-upload.jks
+storePassword=replace-with-keystore-password
+keyAlias=upload
+keyPassword=replace-with-key-password

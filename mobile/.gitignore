@@ -46,3 +46,8 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# iOS signing certificates & provisioning profiles (never commit)
+*.p12
+*.cer
+*.mobileprovision

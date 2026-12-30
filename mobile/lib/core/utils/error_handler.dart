@@ -4,19 +4,20 @@ import 'package:flutter/widgets.dart';
 import 'package:intellidesk_x/core/widgets/error_view.dart';
 
 /// Configures consistent global Flutter and platform error handling.
+///
+/// Suppresses raw exception details in release builds to avoid leaking
+/// tokens, URLs, or user data into device logs.
 abstract final class AppErrorHandler {
   static void initialize() {
     FlutterError.onError = (FlutterErrorDetails details) {
       if (kDebugMode) {
         FlutterError.presentError(details);
-      } else {
-        debugPrint('Flutter error: ${details.exceptionAsString()}');
       }
     };
 
     PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
-      debugPrint('Uncaught platform error: $error');
       if (kDebugMode) {
+        debugPrint('Uncaught platform error: ${error.runtimeType}');
         debugPrintStack(stackTrace: stack);
       }
       return true;

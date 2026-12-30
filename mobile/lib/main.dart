@@ -15,7 +15,10 @@ void main() {
 
   final config = AppConfig.fromEnvironment();
   final tokenStorage = SecureTokenStorage();
-  final apiClient = ApiClient(baseUrl: config.apiBaseUrl);
+  final apiClient = ApiClient(
+    baseUrl: config.apiBaseUrl,
+    requireHttps: config.requiresHttps,
+  );
   final authApiService = AuthApiService(apiClient: apiClient);
   final authRepository = AuthRepository(
     apiService: authApiService,
