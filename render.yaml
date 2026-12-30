@@ -1,0 +1,56 @@
+# Render Blueprint for IntelliDesk X FastAPI Backend
+# Supply all `sync: false` secrets and environment-specific URLs in the Render dashboard.
+# Do NOT commit real secrets, API keys, or database credentials here.
+
+services:
+  - type: web
+    name: intellidesk-x-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /health
+    preDeployCommand: alembic upgrade head
+    autoDeploy: true
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET_KEY
+        sync: false
+      - key: JWT_ALGORITHM
+        value: HS256
+      - key: JWT_ACCESS_TOKEN_EXPIRE_MINUTES
+        value: "30"
+      - key: FRONTEND_BASE_URL
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: RATE_LIMIT_ENABLED
+        value: "true"
+      - key: REDIS_URL
+        sync: false
+      - key: TRUSTED_PROXY_IPS
+        sync: false
+      - key: EMAIL_VERIFICATION_ENABLED
+        value: "true"
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        sync: false
+      - key: QUEUE_MODEL_PATH
+        value: /var/data/ml/artifacts/queue_tfidf_linear_svc_balanced.joblib
+      - key: PRIORITY_MODEL_PATH
+        value: /var/data/ml/artifacts/priority_tfidf_linear_svc.joblib
+      - key: RETRIEVAL_RECORDS_PATH
+        value: /var/data/ml/artifacts/retrieval/retrieval_records.json
+      - key: RETRIEVAL_EMBEDDINGS_PATH
+        value: /var/data/ml/artifacts/retrieval/ticket_embeddings.npy
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_BASE_URL
+        value: https://api.openai.com/v1
+      - key: LLM_MODEL
+        value: gpt-4o-mini

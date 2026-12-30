@@ -1,0 +1,41 @@
+# Environment & secrets (never bake into images)
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Tests, dev dependencies & Docker metadata
+tests/
+requirements-dev.txt
+Dockerfile
+.dockerignore
+
+# Local databases, serialized ML artifacts & temp files
+*.db
+*.sqlite
+*.sqlite3
+*.joblib
+*.pkl
+*.npy
+*.npz
+*.pt
+*.pth
+*.safetensors
+*.log
+.DS_Store
+.gitkeep
