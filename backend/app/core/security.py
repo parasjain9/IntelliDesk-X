@@ -58,6 +58,14 @@ def get_current_user(
             detail="Could not validate credentials.",
             headers=_BEARER_HEADERS,
         )
+
+    token_version = payload.get("tv")
+    if token_version != int(user.token_version or 0):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Access token has been revoked.",
+            headers=_BEARER_HEADERS,
+        )
     return user
 
 

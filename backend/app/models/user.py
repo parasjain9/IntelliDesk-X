@@ -34,6 +34,10 @@ class User(Base):
             "role IN ('customer', 'agent', 'admin')",
             name="ck_users_role",
         ),
+        CheckConstraint(
+            "token_version >= 0",
+            name="ck_users_token_version",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -63,6 +67,12 @@ class User(Base):
     email_verified_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
+    )
+    token_version: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

@@ -549,6 +549,7 @@ def reset_password(db: Session, *, raw_token: str, new_password: str) -> None:
         raise InvalidResetTokenError("Invalid or expired password reset token.")
 
     user.password_hash = hash_password(new_password)
+    user.token_version = int(user.token_version or 0) + 1
     user.updated_at = now
     reset_record.consumed_at = now
     _invalidate_outstanding_reset_tokens(db, user.id, now)
@@ -594,6 +595,7 @@ def create_access_token(
         "sub": str(user.id),
         "email": user.email,
         "role": user.role,
+        "tv": int(user.token_version or 0),
         "iat": now,
         "exp": expire,
     }
@@ -611,7 +613,7 @@ def decode_access_token(token: str) -> dict[str, Any]:
             token,
             secret,
             algorithms=[settings.jwt_algorithm],
-            options={"require": ["sub", "exp"]},
+            options={"require": ["sub", "exp", "tv"]},
         )
     except jwt.ExpiredSignatureError:
         raise TokenExpiredError("Access token has expired.") from None
@@ -621,5 +623,13 @@ def decode_access_token(token: str) -> dict[str, Any]:
     subject = payload.get("sub")
     if not isinstance(subject, str) or not subject.isdigit():
         raise InvalidTokenError("Invalid access token subject.")
+
+    token_version = payload.get("tv")
+    if (
+        isinstance(token_version, bool)
+        or not isinstance(token_version, int)
+        or token_version < 0
+    ):
+        raise InvalidTokenError("Invalid access token version.")
 
     return payload

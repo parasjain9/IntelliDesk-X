@@ -1,13 +1,14 @@
 import logging
 import traceback
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.rate_limit import ip_rate_limit
 from app.core.security import get_current_active_user
 from app.models.user import User
 from app.schemas.auth import (
@@ -35,14 +36,38 @@ from app.services.auth_service import (
     OTPCooldownError,
     OTPExpiredError,
     OTPMaxAttemptsError,
-    RateLimitExceededError,
     ResetTokenExpiredError,
-    forgot_password_rate_limiter,
 )
 from app.services.email_service import EmailConfigurationError, EmailDeliveryError
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 logger = logging.getLogger(__name__)
+
+_limit_login = ip_rate_limit(
+    "auth_login",
+    "rate_limit_login_max_requests",
+    "rate_limit_login_window_seconds",
+)
+_limit_register = ip_rate_limit(
+    "auth_register",
+    "rate_limit_register_max_requests",
+    "rate_limit_register_window_seconds",
+)
+_limit_verify_email = ip_rate_limit(
+    "auth_verify_email",
+    "rate_limit_verify_email_max_requests",
+    "rate_limit_verify_email_window_seconds",
+)
+_limit_resend_otp = ip_rate_limit(
+    "auth_resend_otp",
+    "rate_limit_resend_otp_max_requests",
+    "rate_limit_resend_otp_window_seconds",
+)
+_limit_forgot_password = ip_rate_limit(
+    "auth_forgot_password",
+    "rate_limit_forgot_password_max_requests",
+    "rate_limit_forgot_password_window_seconds",
+)
 
 _DATABASE_ERROR_DETAIL = "A database error occurred while processing the request."
 _EMAIL_UNAVAILABLE_DETAIL = (
@@ -83,6 +108,7 @@ def _log_database_error(operation: str, exc: SQLAlchemyError) -> None:
 )
 def register(
     payload: UserRegister,
+    _rate_limit: None = Depends(_limit_register),
     db: Session = Depends(get_db),
 ) -> RegisterResponse:
     """Register a new customer account, sending an OTP when email verification is enabled."""
@@ -128,6 +154,7 @@ def register(
 )
 def verify_email(
     payload: VerifyEmailRequest,
+    _rate_limit: None = Depends(_limit_verify_email),
     db: Session = Depends(get_db),
 ) -> VerifyEmailResponse:
     """Verify a user's email address using a 6-digit single-use OTP."""
@@ -175,6 +202,7 @@ def verify_email(
 def resend_verification_otp(
     payload: ResendVerificationOTPRequest,
     response: Response,
+    _rate_limit: None = Depends(_limit_resend_otp),
     db: Session = Depends(get_db),
 ) -> ResendVerificationOTPResponse:
     """Send a replacement 6-digit verification OTP subject to the resend cooldown."""
@@ -220,20 +248,10 @@ def resend_verification_otp(
 )
 def forgot_password(
     payload: ForgotPasswordRequest,
-    request: Request,
+    _rate_limit: None = Depends(_limit_forgot_password),
     db: Session = Depends(get_db),
 ) -> ForgotPasswordResponse:
     """Request a single-use password reset link email without revealing account existence."""
-    client_key = request.client.host if request.client else "unknown"
-    try:
-        forgot_password_rate_limiter.check_and_record(client_key)
-    except RateLimitExceededError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=str(exc),
-            headers={"Retry-After": str(exc.retry_after_seconds)},
-        ) from None
-
     try:
         auth_service.request_password_reset(db, email=str(payload.email))
     except (EmailConfigurationError, EmailDeliveryError):
@@ -291,6 +309,7 @@ def reset_password(
 )
 def login(
     payload: UserLogin,
+    _rate_limit: None = Depends(_limit_login),
     db: Session = Depends(get_db),
 ) -> TokenResponse | JSONResponse:
     """Authenticate a user and return a signed JWT access token."""
