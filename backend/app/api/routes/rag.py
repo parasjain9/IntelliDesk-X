@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.security import get_current_active_user
+from app.core.rate_limit import user_rate_limit
 from app.models.user import User
 from app.schemas.rag import RAGAnswerResponse, RAGQueryRequest, RAGSourceResponse
 from app.services.rag import rag_service
@@ -18,6 +18,13 @@ from app.services.rag.rag_service import RAGRetrievalError
 
 router = APIRouter(prefix="/rag", tags=["RAG"])
 
+_limit_rag = user_rate_limit(
+    "rag",
+    "rate_limit_rag_max_requests",
+    "rate_limit_rag_window_seconds",
+    allowed_roles=("agent", "admin"),
+)
+
 
 @router.post(
     "/ask",
@@ -26,7 +33,7 @@ router = APIRouter(prefix="/rag", tags=["RAG"])
 )
 async def ask_rag(
     payload: RAGQueryRequest,
-    _current_user: User = Depends(get_current_active_user),
+    _current_user: User = Depends(_limit_rag),
     db: Session = Depends(get_db),
     llm_adapter: OpenAICompatibleLLMAdapter = Depends(get_llm_adapter),
 ) -> RAGAnswerResponse:

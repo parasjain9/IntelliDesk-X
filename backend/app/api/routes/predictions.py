@@ -1,5 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from app.core.rate_limit import user_rate_limit
+from app.models.user import User
 from app.schemas.prediction import (
     PriorityPredictionRequest,
     PriorityPredictionResponse,
@@ -41,6 +43,13 @@ from app.services.ml.similar_ticket_retriever import (
 
 router = APIRouter(prefix="/predictions", tags=["Predictions"])
 
+_limit_predictions = user_rate_limit(
+    "predictions",
+    "rate_limit_predictions_max_requests",
+    "rate_limit_predictions_window_seconds",
+    allowed_roles=("agent", "admin"),
+)
+
 
 @router.post(
     "/queue",
@@ -49,6 +58,7 @@ router = APIRouter(prefix="/predictions", tags=["Predictions"])
 )
 def predict_queue(
     payload: QueuePredictionRequest,
+    _current_user: User = Depends(_limit_predictions),
     classifier: QueueClassifierService = Depends(get_queue_classifier),
 ) -> QueuePredictionResponse:
     """Predict the target support queue for a ticket text."""
@@ -90,6 +100,7 @@ def predict_queue(
 )
 def predict_sentiment(
     payload: SentimentPredictionRequest,
+    _current_user: User = Depends(_limit_predictions),
     analyzer: SentimentAnalyzerService = Depends(get_sentiment_analyzer),
 ) -> SentimentPredictionResponse:
     """Predict sentiment (positive/neutral/negative) using a pretrained model."""
@@ -125,6 +136,7 @@ def predict_sentiment(
 )
 def predict_priority(
     payload: PriorityPredictionRequest,
+    _current_user: User = Depends(_limit_predictions),
     predictor: PriorityPredictorService = Depends(get_priority_predictor),
 ) -> PriorityPredictionResponse:
     """Predict ticket priority (low/medium/high) from ticket text."""
@@ -166,6 +178,7 @@ def predict_priority(
 )
 def find_similar_tickets(
     payload: SimilarTicketRequest,
+    _current_user: User = Depends(_limit_predictions),
     retriever: SimilarTicketRetrieverService = Depends(get_similar_ticket_retriever),
 ) -> SimilarTicketResponse:
     """Retrieve semantically similar historical support tickets."""

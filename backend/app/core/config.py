@@ -1,11 +1,35 @@
 from functools import lru_cache
 import json
 from pathlib import Path
+from urllib.parse import urlparse
 
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 _REPO_ROOT = Path(__file__).resolve().parents[3]
+
+DEFAULT_DEV_DATABASE_URL = (
+    "postgresql+psycopg://postgres:postgres@localhost:5432/intellidesk_x"
+)
+DEFAULT_DEV_CORS_ORIGINS = "http://localhost:3000,http://localhost:5173"
+DEFAULT_DEV_FRONTEND_URL = "http://localhost:5173"
+SUPPORTED_JWT_ALGORITHMS = frozenset({"HS256"})
+MIN_JWT_SECRET_BYTES = 32
+_INSECURE_HOSTS = frozenset({"localhost", "127.0.0.1", "0.0.0.0", "::1"})
+_PLACEHOLDER_SECRET_MARKERS = (
+    "replace-with-",
+    "changeme",
+    "your_resend_api_key",
+    "yourdomain.com",
+)
+
+
+def _is_insecure_host(hostname: str | None) -> bool:
+    if not hostname:
+        return True
+    normalized = hostname.strip().lower().strip("[]")
+    return normalized in _INSECURE_HOSTS or normalized.endswith(".localhost")
 
 
 class Settings(BaseSettings):
@@ -19,11 +43,11 @@ class Settings(BaseSettings):
 
     # Comma-separated list (e.g. "http://localhost:3000,http://localhost:5173")
     # or JSON array string of allowed CORS origins.
-    cors_allowed_origins: str = "http://localhost:3000,http://localhost:5173"
+    cors_allowed_origins: str = DEFAULT_DEV_CORS_ORIGINS
 
     # Environment-configurable SQLAlchemy database connection URL.
     # Override via DATABASE_URL in .env or the shell environment.
-    database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/intellidesk_x"
+    database_url: str = DEFAULT_DEV_DATABASE_URL
 
     # JWT authentication configuration (no hardcoded secret key).
     # Set JWT_SECRET_KEY in .env or the environment before issuing/verifying tokens.
@@ -47,7 +71,31 @@ class Settings(BaseSettings):
     # Password reset link policy.
     password_reset_expire_minutes: int = 30
     password_reset_cooldown_seconds: int = 60
-    frontend_base_url: str = "http://localhost:5173"
+    frontend_base_url: str = DEFAULT_DEV_FRONTEND_URL
+
+    # Rate limiting & trusted proxy configuration.
+    # Leave REDIS_URL unset only in local development (uses in-memory fallback).
+    # Production requires REDIS_URL (redis:// or rediss://) and fails closed.
+    rate_limit_enabled: bool = True
+    redis_url: str | None = None
+    trusted_proxy_ips: str = ""
+
+    rate_limit_login_max_requests: int = 10
+    rate_limit_login_window_seconds: int = 60
+    rate_limit_register_max_requests: int = 5
+    rate_limit_register_window_seconds: int = 300
+    rate_limit_verify_email_max_requests: int = 10
+    rate_limit_verify_email_window_seconds: int = 60
+    rate_limit_resend_otp_max_requests: int = 5
+    rate_limit_resend_otp_window_seconds: int = 60
+    rate_limit_forgot_password_max_requests: int = 5
+    rate_limit_forgot_password_window_seconds: int = 60
+    rate_limit_predictions_max_requests: int = 30
+    rate_limit_predictions_window_seconds: int = 60
+    rate_limit_rag_max_requests: int = 15
+    rate_limit_rag_window_seconds: int = 60
+    rate_limit_intelligence_max_requests: int = 10
+    rate_limit_intelligence_window_seconds: int = 60
 
     # Queue classification model artifact path (defaults relative to repo root).
     queue_model_path: str = "ml/artifacts/queue_tfidf_linear_svc_balanced.joblib"
@@ -89,7 +137,151 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
+        hide_input_in_errors=True,
     )
+
+    @property
+    def is_production(self) -> bool:
+        """Return True when ENVIRONMENT indicates a production deployment."""
+        return self.environment.strip().lower() in {"production", "prod"}
+
+    @field_validator("jwt_algorithm")
+    @classmethod
+    def validate_jwt_algorithm(cls, value: str) -> str:
+        """Restrict JWT signing/verification to explicitly supported algorithms."""
+        normalized = value.strip().upper()
+        if normalized not in SUPPORTED_JWT_ALGORITHMS:
+            allowed = ", ".join(sorted(SUPPORTED_JWT_ALGORITHMS))
+            raise ValueError(
+                f"JWT_ALGORITHM must be one of: {allowed}."
+            )
+        return normalized
+
+    @model_validator(mode="after")
+    def _enforce_production_defaults(self) -> "Settings":
+        if self.is_production:
+            self.validate_production_settings()
+        return self
+
+    def validate_production_settings(self) -> None:
+        """Fail closed when required production security settings are missing or weak.
+
+        Never includes secret values in error messages.
+        """
+        errors: list[str] = []
+
+        if self.debug:
+            errors.append("DEBUG must be false in production.")
+
+        # 1. Database URL validation
+        db_url = (self.database_url or "").strip()
+        if "database_url" not in self.model_fields_set or not db_url:
+            errors.append("DATABASE_URL must be explicitly configured in production.")
+        elif db_url == DEFAULT_DEV_DATABASE_URL:
+            errors.append("DATABASE_URL must not use the default development value.")
+        elif db_url.lower().startswith("sqlite"):
+            errors.append("DATABASE_URL must not use SQLite in production.")
+        else:
+            parsed_db = urlparse(db_url)
+            if _is_insecure_host(parsed_db.hostname):
+                errors.append(
+                    "DATABASE_URL must not target a localhost or loopback host in production."
+                )
+
+        # 2. JWT secret entropy validation
+        secret = (self.jwt_secret_key or "").strip()
+        if not secret:
+            errors.append("JWT_SECRET_KEY must be explicitly configured in production.")
+        elif len(secret.encode("utf-8")) < MIN_JWT_SECRET_BYTES:
+            errors.append(
+                f"JWT_SECRET_KEY must be at least {MIN_JWT_SECRET_BYTES} bytes in production."
+            )
+        elif any(marker in secret.lower() for marker in _PLACEHOLDER_SECRET_MARKERS):
+            errors.append("JWT_SECRET_KEY must not use a placeholder value in production.")
+
+        # 3. Frontend base URL validation (HTTPS, non-local)
+        frontend_url = (self.frontend_base_url or "").strip()
+        if "frontend_base_url" not in self.model_fields_set or not frontend_url:
+            errors.append("FRONTEND_BASE_URL must be explicitly configured in production.")
+        else:
+            parsed_fe = urlparse(frontend_url)
+            if parsed_fe.scheme.lower() != "https" or not parsed_fe.hostname:
+                errors.append("FRONTEND_BASE_URL must be a valid HTTPS URL in production.")
+            elif _is_insecure_host(parsed_fe.hostname):
+                errors.append(
+                    "FRONTEND_BASE_URL must not use a localhost or loopback host in production."
+                )
+
+        # 4. CORS allowed origins validation (explicit HTTPS, no wildcard, non-local)
+        if "cors_allowed_origins" not in self.model_fields_set:
+            errors.append(
+                "CORS_ALLOWED_ORIGINS must be explicitly configured in production."
+            )
+        else:
+            origins = self.cors_origins
+            if not origins:
+                errors.append("CORS_ALLOWED_ORIGINS must contain at least one HTTPS origin.")
+            for origin in origins:
+                if origin == "*":
+                    errors.append(
+                        "CORS_ALLOWED_ORIGINS must not contain wildcard '*' in production."
+                    )
+                    continue
+                parsed_origin = urlparse(origin)
+                if parsed_origin.scheme.lower() != "https" or not parsed_origin.hostname:
+                    errors.append(
+                        "All CORS_ALLOWED_ORIGINS entries must be valid HTTPS URLs in production."
+                    )
+                elif _is_insecure_host(parsed_origin.hostname):
+                    errors.append(
+                        "CORS_ALLOWED_ORIGINS must not contain localhost or loopback origins in production."
+                    )
+
+        # 5. Email provider configuration when verification is enabled
+        if self.email_verification_enabled:
+            api_key = (self.resend_api_key or "").strip()
+            from_email = (self.resend_from_email or "").strip()
+            resend_url = (self.resend_api_base_url or "").strip()
+
+            if not api_key or any(
+                marker in api_key.lower() for marker in _PLACEHOLDER_SECRET_MARKERS
+            ):
+                errors.append(
+                    "RESEND_API_KEY must be configured with a valid key when "
+                    "EMAIL_VERIFICATION_ENABLED=true in production."
+                )
+            if not from_email or any(
+                marker in from_email.lower() for marker in _PLACEHOLDER_SECRET_MARKERS
+            ):
+                errors.append(
+                    "RESEND_FROM_EMAIL must be configured with a verified sender when "
+                    "EMAIL_VERIFICATION_ENABLED=true in production."
+                )
+            parsed_resend = urlparse(resend_url)
+            if parsed_resend.scheme.lower() != "https" or not parsed_resend.hostname:
+                errors.append(
+                    "RESEND_API_BASE_URL must be a valid HTTPS URL in production."
+                )
+
+        # 6. Distributed rate limiting configuration (fail closed in production)
+        if not self.rate_limit_enabled:
+            errors.append("RATE_LIMIT_ENABLED must be true in production.")
+        redis_url = (self.redis_url or "").strip()
+        if not redis_url:
+            errors.append(
+                "REDIS_URL must be explicitly configured for distributed rate limiting in production."
+            )
+        else:
+            parsed_redis = urlparse(redis_url)
+            if parsed_redis.scheme.lower() not in {"redis", "rediss"} or not parsed_redis.hostname:
+                errors.append(
+                    "REDIS_URL must be a valid redis:// or rediss:// URL in production."
+                )
+
+        if errors:
+            raise ValueError(
+                "Invalid production configuration: " + "; ".join(errors)
+            )
 
     @property
     def cors_origins(self) -> list[str]:

@@ -5,7 +5,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import get_settings
+from app.core.security import get_current_active_user
 from app.main import create_app
+from app.models.user import User
 from app.services.ml.priority_predictor import (
     PriorityModelLoadError,
     PriorityModelNotFoundError,
@@ -35,6 +37,22 @@ class _FakeCalibratedPriorityModel:
 
     def predict_proba(self, texts: list[str]) -> list[list[float]]:
         return [[0.1, 0.72, 0.18] for _ in texts]
+
+
+def _fake_agent() -> User:
+    return User(
+        id=1,
+        full_name="Test Support Agent",
+        email="agent@example.com",
+        role="agent",
+        is_active=True,
+    )
+
+
+def _create_authed_app() -> object:
+    test_app = create_app()
+    test_app.dependency_overrides[get_current_active_user] = _fake_agent
+    return test_app
 
 
 @pytest.fixture
@@ -75,7 +93,7 @@ def test_priority_prediction_api_success(fake_artifact: Path, label: str) -> Non
         model_path=fake_artifact,
         model_name="priority_tfidf_linear_svc_balanced",
     )
-    test_app = create_app()
+    test_app = _create_authed_app()
     test_app.dependency_overrides[get_priority_predictor] = lambda: service
 
     with patch(
@@ -138,7 +156,7 @@ def test_priority_missing_artifact_returns_503_without_leaking(tmp_path: Path) -
     with pytest.raises(PriorityModelNotFoundError):
         service.predict("Valid ticket text.")
 
-    test_app = create_app()
+    test_app = _create_authed_app()
     test_app.dependency_overrides[get_priority_predictor] = lambda: service
     with TestClient(test_app) as client:
         response = client.post(
@@ -162,7 +180,7 @@ def test_priority_load_error_returns_503_without_leaking(fake_artifact: Path) ->
         with pytest.raises(PriorityModelLoadError):
             service.predict("Valid ticket text.")
 
-        test_app = create_app()
+        test_app = _create_authed_app()
         test_app.dependency_overrides[get_priority_predictor] = lambda: service
         with TestClient(test_app) as client:
             response = client.post(
@@ -184,7 +202,7 @@ def test_priority_prediction_error_and_unsupported_label_return_500(
     broken_model.predict.side_effect = RuntimeError("internal_sklearn_secret")
     service = PriorityPredictorService(model_path=fake_artifact)
 
-    test_app = create_app()
+    test_app = _create_authed_app()
     test_app.dependency_overrides[get_priority_predictor] = lambda: service
     with patch(
         "app.services.ml.priority_predictor.joblib.load",
@@ -226,7 +244,7 @@ def test_priority_prediction_error_and_unsupported_label_return_500(
     ],
 )
 def test_priority_api_rejects_invalid_input(invalid_payload: dict) -> None:
-    test_app = create_app()
+    test_app = _create_authed_app()
     with TestClient(test_app) as client:
         response = client.post("/api/v1/predictions/priority", json=invalid_payload)
     assert response.status_code == 422

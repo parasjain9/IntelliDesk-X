@@ -5,7 +5,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import get_settings
+from app.core.security import get_current_active_user
 from app.main import create_app
+from app.models.user import User
 from app.services.ml.queue_classifier import (
     ModelLoadError,
     ModelNotFoundError,
@@ -34,6 +36,22 @@ class _FakeProbabilisticModel:
 
     def predict_proba(self, texts: list[str]) -> list[list[float]]:
         return [[0.12, 0.88] for _ in texts]
+
+
+def _fake_agent() -> User:
+    return User(
+        id=1,
+        full_name="Test Support Agent",
+        email="agent@example.com",
+        role="agent",
+        is_active=True,
+    )
+
+
+def _create_authed_app() -> object:
+    test_app = create_app()
+    test_app.dependency_overrides[get_current_active_user] = _fake_agent
+    return test_app
 
 
 @pytest.fixture
@@ -114,7 +132,7 @@ def test_missing_model_artifact_raises_and_returns_503(tmp_path: Path) -> None:
     with pytest.raises(ModelNotFoundError):
         service.predict("Any valid ticket text.")
 
-    test_app = create_app()
+    test_app = _create_authed_app()
     test_app.dependency_overrides[get_queue_classifier] = lambda: service
     with TestClient(test_app) as client:
         response = client.post(
@@ -138,7 +156,7 @@ def test_model_load_error_does_not_leak_internals(fake_artifact: Path) -> None:
         with pytest.raises(ModelLoadError):
             service.predict("Test text")
 
-        test_app = create_app()
+        test_app = _create_authed_app()
         test_app.dependency_overrides[get_queue_classifier] = lambda: service
         with TestClient(test_app) as client:
             response = client.post(
@@ -158,7 +176,7 @@ def test_prediction_api_valid_response_structure(fake_artifact: Path) -> None:
         model_path=fake_artifact,
         model_name="tfidf_linear_svc_balanced",
     )
-    test_app = create_app()
+    test_app = _create_authed_app()
     test_app.dependency_overrides[get_queue_classifier] = lambda: service
 
     with patch(
@@ -192,7 +210,7 @@ def test_prediction_service_error_returns_500_without_leaking(
     broken_model.predict.side_effect = RuntimeError("internal_numpy_secret")
 
     service = QueueClassifierService(model_path=fake_artifact)
-    test_app = create_app()
+    test_app = _create_authed_app()
     test_app.dependency_overrides[get_queue_classifier] = lambda: service
 
     with patch(
@@ -220,7 +238,7 @@ def test_prediction_service_error_returns_500_without_leaking(
     ],
 )
 def test_prediction_api_rejects_empty_text(invalid_payload: dict) -> None:
-    test_app = create_app()
+    test_app = _create_authed_app()
     with TestClient(test_app) as client:
         response = client.post("/api/v1/predictions/queue", json=invalid_payload)
     assert response.status_code == 422

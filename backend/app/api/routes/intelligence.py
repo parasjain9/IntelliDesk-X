@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.security import get_current_active_user
+from app.core.rate_limit import user_rate_limit
 from app.models.user import User
 from app.schemas.intelligence import IntelligenceRequest, IntelligenceResponse
 from app.services.intelligence import orchestrator
@@ -26,6 +26,13 @@ from app.services.rag.llm_adapter import OpenAICompatibleLLMAdapter, get_llm_ada
 
 router = APIRouter(prefix="/intelligence", tags=["Intelligence"])
 
+_limit_intelligence = user_rate_limit(
+    "intelligence",
+    "rate_limit_intelligence_max_requests",
+    "rate_limit_intelligence_window_seconds",
+    allowed_roles=("agent", "admin"),
+)
+
 
 @router.post(
     "/analyze",
@@ -34,7 +41,7 @@ router = APIRouter(prefix="/intelligence", tags=["Intelligence"])
 )
 async def analyze_ticket(
     payload: IntelligenceRequest,
-    _current_user: User = Depends(get_current_active_user),
+    _current_user: User = Depends(_limit_intelligence),
     db: Session = Depends(get_db),
     queue_classifier: QueueClassifierService = Depends(get_queue_classifier),
     priority_predictor: PriorityPredictorService = Depends(get_priority_predictor),

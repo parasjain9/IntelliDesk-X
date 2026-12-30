@@ -8,7 +8,9 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.security import get_current_active_user
 from app.main import create_app
+from app.models.user import User
 from app.services.ml.sentiment_analyzer import (
     DEFAULT_SENTIMENT_MODEL,
     SentimentAnalyzerService,
@@ -97,6 +99,22 @@ def _install_fake_ml_modules(
     return state, tokenizer_loader, model_loader
 
 
+def _fake_agent() -> User:
+    return User(
+        id=1,
+        full_name="Test Support Agent",
+        email="agent@example.com",
+        role="agent",
+        is_active=True,
+    )
+
+
+def _create_authed_app() -> object:
+    test_app = create_app()
+    test_app.dependency_overrides[get_current_active_user] = _fake_agent
+    return test_app
+
+
 @pytest.fixture(autouse=True)
 def _reset_cached_analyzer() -> None:
     reset_sentiment_analyzer()
@@ -136,7 +154,7 @@ def test_sentiment_predictions_and_valid_probabilities(
         monkeypatch, logits=logits, id2label=id2label
     )
     service = SentimentAnalyzerService(model_name=DEFAULT_SENTIMENT_MODEL)
-    test_app = create_app()
+    test_app = _create_authed_app()
     test_app.dependency_overrides[get_sentiment_analyzer] = lambda: service
 
     with TestClient(test_app) as client:
@@ -197,7 +215,7 @@ def test_sentiment_model_load_failure_returns_503_without_leaking(
     with pytest.raises(SentimentModelLoadError):
         service.predict("Any ticket text.")
 
-    test_app = create_app()
+    test_app = _create_authed_app()
     test_app.dependency_overrides[get_sentiment_analyzer] = lambda: service
     with TestClient(test_app) as client:
         response = client.post(
@@ -237,7 +255,7 @@ def test_sentiment_inference_failure_returns_500_without_leaking(
     monkeypatch.setitem(sys.modules, "transformers", fake_transformers)
 
     service = SentimentAnalyzerService()
-    test_app = create_app()
+    test_app = _create_authed_app()
     test_app.dependency_overrides[get_sentiment_analyzer] = lambda: service
 
     with TestClient(test_app) as client:
@@ -261,7 +279,7 @@ def test_sentiment_inference_failure_returns_500_without_leaking(
     ],
 )
 def test_sentiment_api_rejects_empty_text(invalid_payload: dict) -> None:
-    test_app = create_app()
+    test_app = _create_authed_app()
     with TestClient(test_app) as client:
         response = client.post("/api/v1/predictions/sentiment", json=invalid_payload)
     assert response.status_code == 422
