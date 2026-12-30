@@ -9,7 +9,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import get_settings
+from app.core.security import get_current_active_user
 from app.main import create_app
+from app.models.user import User
 from app.services.ml.similar_ticket_retriever import (
     DEFAULT_RETRIEVAL_MODEL,
     RetrievalArtifactLoadError,
@@ -93,6 +95,22 @@ def sample_artifacts(tmp_path: Path) -> tuple[Path, Path]:
     return records_path, embeddings_path
 
 
+def _fake_agent() -> User:
+    return User(
+        id=1,
+        full_name="Test Support Agent",
+        email="agent@example.com",
+        role="agent",
+        is_active=True,
+    )
+
+
+def _create_authed_app() -> object:
+    test_app = create_app()
+    test_app.dependency_overrides[get_current_active_user] = _fake_agent
+    return test_app
+
+
 @pytest.fixture(autouse=True)
 def _reset_cached_retriever() -> None:
     reset_similar_ticket_retriever()
@@ -135,7 +153,7 @@ def test_successful_retrieval_ranking_and_response_structure(
         model_name=DEFAULT_RETRIEVAL_MODEL,
         default_threshold=0.30,
     )
-    test_app = create_app()
+    test_app = _create_authed_app()
     test_app.dependency_overrides[get_similar_ticket_retriever] = lambda: service
 
     with TestClient(test_app) as client:
@@ -223,7 +241,7 @@ def test_missing_retrieval_artifacts_returns_503_without_leaking(
     with pytest.raises(RetrievalArtifactNotFoundError):
         service.retrieve("Billing issue")
 
-    test_app = create_app()
+    test_app = _create_authed_app()
     test_app.dependency_overrides[get_similar_ticket_retriever] = lambda: service
     with TestClient(test_app) as client:
         response = client.post(
@@ -255,7 +273,7 @@ def test_record_and_embedding_alignment_mismatch_rejected(
     with pytest.raises(RetrievalArtifactLoadError, match="does not match"):
         service.retrieve("Billing issue")
 
-    test_app = create_app()
+    test_app = _create_authed_app()
     test_app.dependency_overrides[get_similar_ticket_retriever] = lambda: service
     with TestClient(test_app) as client:
         response = client.post(
@@ -282,7 +300,7 @@ def test_retrieval_encode_failure_returns_500_without_leaking(
         records_path=records_path,
         embeddings_path=embeddings_path,
     )
-    test_app = create_app()
+    test_app = _create_authed_app()
     test_app.dependency_overrides[get_similar_ticket_retriever] = lambda: service
 
     with TestClient(test_app) as client:
@@ -309,7 +327,7 @@ def test_retrieval_encode_failure_returns_500_without_leaking(
     ],
 )
 def test_similar_tickets_api_rejects_invalid_requests(invalid_payload: dict) -> None:
-    test_app = create_app()
+    test_app = _create_authed_app()
     with TestClient(test_app) as client:
         response = client.post(
             "/api/v1/predictions/similar-tickets",
@@ -327,3 +345,95 @@ def test_all_four_prediction_routes_present_in_openapi_and_docs() -> None:
         assert "post" in paths["/api/v1/predictions/sentiment"]
         assert "post" in paths["/api/v1/predictions/priority"]
         assert "post" in paths["/api/v1/predictions/similar-tickets"]
+
+
+def test_invalid_embedding_dimensions_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+    sample_artifacts: tuple[Path, Path],
+    tmp_path: Path,
+) -> None:
+    records_path, embeddings_path = sample_artifacts
+    _install_fake_sentence_transformer(monkeypatch, query_vector=[1.0, 0.0, 0.0])
+
+    # 1D array rejected.
+    one_d_path = tmp_path / "one_d.npy"
+    np.save(one_d_path, np.ones((3,), dtype=np.float32))
+    one_d_service = SimilarTicketRetrieverService(
+        records_path=records_path,
+        embeddings_path=one_d_path,
+    )
+    with pytest.raises(RetrievalArtifactLoadError, match="2D array"):
+        one_d_service.retrieve("Billing issue")
+
+    # Wrong 2D feature dimension rejected when expected_dim is configured.
+    wrong_dim_service = SimilarTicketRetrieverService(
+        records_path=records_path,
+        embeddings_path=embeddings_path,
+        expected_dim=384,
+    )
+    with pytest.raises(RetrievalArtifactLoadError, match="expected dimension"):
+        wrong_dim_service.retrieve("Billing issue")
+
+
+@pytest.mark.parametrize("bad_value", [float("nan"), float("inf"), float("-inf")])
+def test_non_finite_embedding_values_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+    sample_artifacts: tuple[Path, Path],
+    tmp_path: Path,
+    bad_value: float,
+) -> None:
+    records_path, _ = sample_artifacts
+    bad_embeddings_path = tmp_path / "non_finite.npy"
+    matrix = np.asarray(
+        [
+            [bad_value, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.8, 0.6, 0.0],
+        ],
+        dtype=np.float32,
+    )
+    np.save(bad_embeddings_path, matrix)
+    _install_fake_sentence_transformer(monkeypatch, query_vector=[1.0, 0.0, 0.0])
+
+    service = SimilarTicketRetrieverService(
+        records_path=records_path,
+        embeddings_path=bad_embeddings_path,
+    )
+    with pytest.raises(RetrievalArtifactLoadError, match="non-finite"):
+        service.retrieve("Billing issue")
+
+
+def test_missing_retrieval_artifact_does_not_affect_other_predictions(
+    tmp_path: Path,
+) -> None:
+    from app.services.ml.queue_classifier import QueuePrediction, get_queue_classifier
+
+    missing_service = SimilarTicketRetrieverService(
+        records_path=tmp_path / "missing.json",
+        embeddings_path=tmp_path / "missing.npy",
+    )
+    healthy_queue = MagicMock()
+    healthy_queue.predict.return_value = QueuePrediction(
+        predicted_queue="Billing and Payments",
+        model_name="tfidf_linear_svc_balanced",
+        artifact_id="queue_tfidf_linear_svc_balanced.joblib",
+        confidence=None,
+    )
+
+    test_app = _create_authed_app()
+    test_app.dependency_overrides[get_similar_ticket_retriever] = lambda: missing_service
+    test_app.dependency_overrides[get_queue_classifier] = lambda: healthy_queue
+
+    with TestClient(test_app) as client:
+        similar_res = client.post(
+            "/api/v1/predictions/similar-tickets",
+            json={"text": "Billing issue"},
+        )
+        queue_res = client.post(
+            "/api/v1/predictions/queue",
+            json={"text": "Billing issue"},
+        )
+
+    assert similar_res.status_code == 503
+    assert queue_res.status_code == 200
+    assert queue_res.json()["predicted_queue"] == "Billing and Payments"

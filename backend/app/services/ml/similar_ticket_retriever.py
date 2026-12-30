@@ -85,11 +85,13 @@ class SimilarTicketRetrieverService:
         embeddings_path: Path,
         model_name: str = DEFAULT_RETRIEVAL_MODEL,
         default_threshold: float = 0.30,
+        expected_dim: int | None = None,
     ) -> None:
         self.records_path = Path(records_path)
         self.embeddings_path = Path(embeddings_path)
         self.model_name = model_name
         self.default_threshold = default_threshold
+        self.expected_dim = expected_dim
         self._records: list[dict[str, Any]] | None = None
         self._embeddings: np.ndarray | None = None
         self._model: Any | None = None
@@ -150,6 +152,14 @@ class SimilarTicketRetrieverService:
             if embeddings.ndim != 2 or embeddings.shape[0] == 0:
                 raise RetrievalArtifactLoadError(
                     "Retrieval embeddings must be a non-empty 2D array."
+                )
+            if (
+                self.expected_dim is not None
+                and embeddings.shape[1] != self.expected_dim
+            ):
+                raise RetrievalArtifactLoadError(
+                    f"Retrieval embedding dimension ({embeddings.shape[1]}) does not "
+                    f"match expected dimension ({self.expected_dim})."
                 )
             if embeddings.shape[0] != len(raw_records):
                 raise RetrievalArtifactLoadError(
@@ -272,6 +282,7 @@ def get_similar_ticket_retriever() -> SimilarTicketRetrieverService:
                 embeddings_path=settings.resolved_retrieval_embeddings_path,
                 model_name=settings.retrieval_model_name,
                 default_threshold=settings.retrieval_default_similarity_threshold,
+                expected_dim=settings.rag_embedding_dim,
             )
     return _service_instance
 
