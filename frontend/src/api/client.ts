@@ -1,12 +1,12 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from "axios";
 
+import { resolveApiBaseUrl } from "@/api/config";
 import { clearAccessToken, getAccessToken } from "@/auth/tokenStorage";
 import type { ApiError } from "@/types/api";
 
-const rawBaseUrl = import.meta.env.VITE_API_BASE_URL;
-export const API_BASE_URL = (rawBaseUrl && rawBaseUrl.trim() ? rawBaseUrl : "http://localhost:8000").replace(
-  /\/+$/,
-  "",
+export const API_BASE_URL = resolveApiBaseUrl(
+  import.meta.env.VITE_API_BASE_URL,
+  import.meta.env.PROD,
 );
 
 type UnauthorizedHandler = () => void;
