@@ -5,6 +5,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
+  ShieldCheck,
   Sparkles,
   Ticket,
   X,
@@ -27,20 +28,20 @@ export const NAV_SECTIONS: { heading: string; items: NavItem[] }[] = [
     heading: "Workspace",
     items: [
       { label: "Overview", to: "/", icon: LayoutDashboard },
-      { label: "Tickets", to: "/tickets", icon: Ticket, badge: "Soon" },
-      { label: "Incidents", to: "/incidents", icon: Activity, badge: "Soon" },
+      { label: "Tickets", to: "/tickets", icon: Ticket, badge: "Planned" },
+      { label: "Incidents", to: "/incidents", icon: Activity, badge: "Planned" },
     ],
   },
   {
     heading: "AI & Knowledge",
     items: [
-      { label: "Intelligence", to: "/intelligence", icon: Sparkles, badge: "Soon" },
-      { label: "Knowledge Base", to: "/knowledge-base", icon: BookOpen, badge: "Soon" },
+      { label: "Intelligence", to: "/intelligence", icon: Sparkles, badge: "Planned" },
+      { label: "Knowledge Base", to: "/knowledge-base", icon: BookOpen, badge: "Planned" },
     ],
   },
   {
     heading: "System",
-    items: [{ label: "Settings", to: "/settings", icon: Settings, badge: "Soon" }],
+    items: [{ label: "Settings", to: "/settings", icon: Settings, badge: "Planned" }],
   },
 ];
 
@@ -57,12 +58,14 @@ export function Sidebar({
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
+  const expanded = !collapsed || mobileOpen;
+
   return (
     <>
       {/* Mobile backdrop */}
       {mobileOpen && (
         <div
-          className="fixed inset-0 z-30 bg-slate-950/60 backdrop-blur-[2px] lg:hidden"
+          className="fixed inset-0 z-30 bg-slate-950/65 backdrop-blur-[2px] lg:hidden"
           onClick={onCloseMobile}
           aria-hidden="true"
         />
@@ -71,19 +74,22 @@ export function Sidebar({
       <aside
         aria-label="Primary navigation"
         className={cn(
-          "fixed inset-y-0 left-0 z-40 flex flex-col border-r border-sidebar-border bg-sidebar text-slate-300 transition-all duration-200 lg:sticky lg:top-0 lg:h-screen",
-          collapsed ? "lg:w-[74px]" : "lg:w-64",
-          mobileOpen ? "w-64 translate-x-0" : "-translate-x-full lg:translate-x-0",
+          "fixed inset-y-0 left-0 z-40 flex flex-col border-r border-sidebar-border bg-sidebar text-slate-300 transition-[width,transform] duration-200 ease-out lg:sticky lg:top-0 lg:h-screen",
+          collapsed ? "lg:w-[68px]" : "lg:w-[248px]",
+          mobileOpen ? "w-[248px] translate-x-0" : "-translate-x-full lg:translate-x-0",
         )}
       >
         {/* Brand header */}
-        <div className="flex h-16 items-center justify-between border-b border-sidebar-border/80 px-4">
+        <div className="flex h-14 items-center justify-between border-b border-sidebar-border px-4">
           <NavLink
             to="/"
             onClick={onCloseMobile}
-            className="flex min-w-0 items-center focus-visible:outline-indigo-400"
+            className={cn(
+              "flex min-w-0 items-center focus-visible:outline-indigo-400",
+              !expanded && "mx-auto",
+            )}
           >
-            <BrandMark inverted showWordmark={!collapsed || mobileOpen} />
+            <BrandMark inverted showWordmark={expanded} />
           </NavLink>
 
           <button
@@ -97,23 +103,22 @@ export function Sidebar({
         </div>
 
         {/* Navigation groups */}
-        <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-5">
+        <nav className="flex-1 space-y-6 overflow-y-auto px-2.5 py-5">
           {NAV_SECTIONS.map((section) => (
             <div key={section.heading}>
-              {(!collapsed || mobileOpen) && (
-                <p className="mb-2 px-2.5 text-[10px] font-semibold tracking-[0.12em] text-slate-500 uppercase">
+              {expanded && (
+                <p className="mb-1.5 px-2.5 text-[10px] font-semibold tracking-[0.1em] text-slate-500 uppercase">
                   {section.heading}
                 </p>
               )}
-              <ul className="space-y-1">
+              <ul className="space-y-0.5">
                 {section.items.map((item) => {
                   const Icon = item.icon;
-                  const showLabel = !collapsed || mobileOpen;
                   return (
                     <li key={item.to}>
                       <Tooltip
-                        label={item.badge ? `${item.label} (Preview)` : item.label}
-                        disabled={!collapsed || mobileOpen}
+                        label={item.badge ? `${item.label} (Planned)` : item.label}
+                        disabled={expanded}
                       >
                         <NavLink
                           to={item.to}
@@ -121,11 +126,11 @@ export function Sidebar({
                           onClick={onCloseMobile}
                           className={({ isActive }) =>
                             cn(
-                              "group relative flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-all duration-150",
-                              collapsed && !mobileOpen && "justify-center px-2",
+                              "group relative flex w-full items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-[13px] font-medium transition-colors duration-150",
+                              !expanded && "justify-center px-2",
                               isActive
-                                ? "bg-sidebar-elevated text-white ring-1 ring-white/10"
-                                : "text-slate-400 hover:bg-sidebar-hover hover:text-slate-100",
+                                ? "bg-sidebar-elevated text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)]"
+                                : "text-slate-400 hover:bg-sidebar-hover/80 hover:text-slate-100",
                             )
                           }
                         >
@@ -134,7 +139,7 @@ export function Sidebar({
                               {isActive && (
                                 <span
                                   aria-hidden="true"
-                                  className="absolute top-2 bottom-2 left-0 w-0.5 rounded-r bg-indigo-400"
+                                  className="absolute top-1.5 bottom-1.5 left-0 w-[2.5px] rounded-r-full bg-indigo-400"
                                 />
                               )}
                               <Icon
@@ -142,15 +147,15 @@ export function Sidebar({
                                   "h-4 w-4 shrink-0 transition-colors",
                                   isActive
                                     ? "text-indigo-400"
-                                    : "text-slate-500 group-hover:text-slate-200",
+                                    : "text-slate-500 group-hover:text-slate-300",
                                 )}
                                 aria-hidden="true"
                               />
-                              {showLabel && (
+                              {expanded && (
                                 <>
                                   <span className="truncate">{item.label}</span>
                                   {item.badge && (
-                                    <span className="ml-auto rounded-full bg-white/6 px-2 py-0.5 text-[10px] font-medium text-slate-400 ring-1 ring-white/10">
+                                    <span className="ml-auto text-[10px] font-medium text-slate-500 transition-colors group-hover:text-slate-400">
                                       {item.badge}
                                     </span>
                                   )}
@@ -168,15 +173,21 @@ export function Sidebar({
           ))}
         </nav>
 
-        {/* Collapse control */}
-        <div className="hidden border-t border-sidebar-border/80 p-3 lg:block">
+        {/* Footer security badge + collapse control */}
+        <div className="border-t border-sidebar-border p-2.5">
+          {expanded && (
+            <div className="mb-2 flex items-center gap-2 rounded-lg bg-white/[0.03] px-2.5 py-2 text-[11px] text-slate-400 ring-1 ring-white/[0.06]">
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-teal-400" aria-hidden="true" />
+              <span className="truncate">RBAC &amp; JWT protected</span>
+            </div>
+          )}
           <button
             type="button"
             onClick={onToggleCollapse}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             className={cn(
-              "flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-400 transition-colors hover:bg-sidebar-hover hover:text-white",
-              collapsed && "justify-center px-2",
+              "hidden w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-400 transition-colors hover:bg-sidebar-hover hover:text-white lg:flex",
+              !expanded && "justify-center px-2",
             )}
           >
             {collapsed ? (

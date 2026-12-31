@@ -19,11 +19,11 @@ interface BadgeProps {
 
 const variantClasses: Record<BadgeVariant, string> = {
   neutral: "bg-surface-subtle text-ink-secondary ring-line",
-  accent: "bg-accent-soft text-accent-strong ring-indigo-200/80",
-  success: "bg-success-soft text-teal-800 ring-teal-200/80",
-  warning: "bg-warning-soft text-amber-800 ring-amber-200/80",
-  danger: "bg-danger-soft text-rose-800 ring-rose-200/80",
-  info: "bg-info-soft text-sky-800 ring-sky-200/80",
+  accent: "bg-accent-soft text-accent-strong ring-indigo-200/75",
+  success: "bg-success-soft text-teal-800 ring-teal-200/75",
+  warning: "bg-warning-soft text-amber-800 ring-amber-200/75",
+  danger: "bg-danger-soft text-rose-800 ring-rose-200/75",
+  info: "bg-info-soft text-sky-800 ring-sky-200/75",
 };
 
 const dotClasses: Record<BadgeVariant, string> = {
@@ -44,7 +44,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1 ring-inset whitespace-nowrap",
+        "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10.5px] font-medium tracking-[0.005em] ring-1 ring-inset whitespace-nowrap",
         variantClasses[variant],
         className,
       )}

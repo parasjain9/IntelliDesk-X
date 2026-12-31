@@ -10,7 +10,7 @@ export function Card({
   return (
     <div
       className={cn(
-        "rounded-xl border border-line bg-surface shadow-[var(--shadow-card)] transition-colors duration-150",
+        "rounded-xl border border-line bg-surface shadow-[var(--shadow-card)] transition-shadow duration-200",
         className,
       )}
       {...props}
@@ -31,14 +31,18 @@ export function CardHeader({ title, description, action, className }: CardHeader
   return (
     <div
       className={cn(
-        "flex items-start justify-between gap-4 border-b border-line/80 px-5 py-4",
+        "flex items-start justify-between gap-4 border-b border-line/75 px-5 py-3.5",
         className,
       )}
     >
       <div className="min-w-0">
-        <h2 className="text-sm font-semibold tracking-tight text-ink">{title}</h2>
+        <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-ink">
+          {title}
+        </h2>
         {description && (
-          <p className="mt-0.5 text-xs text-ink-muted">{description}</p>
+          <p className="mt-0.5 text-[11.5px] leading-snug text-ink-muted">
+            {description}
+          </p>
         )}
       </div>
       {action && <div className="shrink-0">{action}</div>}

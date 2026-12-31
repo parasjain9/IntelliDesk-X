@@ -49,33 +49,40 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
   }
 
   return (
-    <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-line bg-surface/85 px-4 backdrop-blur-md sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-4 border-b border-line bg-surface/90 px-4 backdrop-blur-md sm:px-6 lg:px-8">
       <div className="flex min-w-0 items-center gap-3">
         <button
           type="button"
           onClick={onOpenMobileMenu}
           aria-label="Open navigation menu"
-          className="cursor-pointer rounded-lg border border-line p-2 text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink lg:hidden"
+          className="cursor-pointer rounded-lg border border-line bg-surface p-1.5 text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink lg:hidden"
         >
           <Menu className="h-4 w-4" />
         </button>
 
-        {/* Contextual breadcrumb / page title */}
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5 text-[11px] font-medium text-ink-muted">
-            <span>IntelliDesk X</span>
-            <span className="text-ink-subtle">/</span>
-            <span>{meta.section}</span>
-          </div>
-          <h1 className="truncate text-sm font-semibold tracking-tight text-ink sm:text-[15px]">
+        {/* Linear-style inline breadcrumb */}
+        <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-xs">
+          <span className="hidden font-medium text-ink-muted sm:inline">
+            IntelliDesk X
+          </span>
+          <span className="hidden text-line-strong sm:inline" aria-hidden="true">
+            /
+          </span>
+          <span className="hidden font-medium text-ink-muted md:inline">
+            {meta.section}
+          </span>
+          <span className="hidden text-line-strong md:inline" aria-hidden="true">
+            /
+          </span>
+          <h1 className="truncate text-[13.5px] font-semibold tracking-[-0.01em] text-ink">
             {meta.title}
           </h1>
-        </div>
+        </nav>
       </div>
 
       {/* Right actions */}
-      <div className="flex items-center gap-2 sm:gap-3">
-        {/* Notifications UI (explicitly labeled as visual preview until API exists) */}
+      <div className="flex items-center gap-2">
+        {/* Notifications UI (visual preview until backend feed exists) */}
         <Dropdown
           trigger={({ isOpen, toggle }) => (
             <button
@@ -83,9 +90,9 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
               onClick={toggle}
               aria-label="Notifications"
               aria-expanded={isOpen}
-              className="relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-transparent text-ink-secondary transition-colors hover:border-line hover:bg-surface-subtle hover:text-ink"
+              className="relative flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-transparent text-ink-secondary transition-colors hover:border-line hover:bg-surface-subtle hover:text-ink"
             >
-              <Bell className="h-4 w-4" />
+              <Bell className="h-[15px] w-[15px]" />
             </button>
           )}
           className="w-72 p-0"
@@ -97,19 +104,22 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
                 <Badge variant="neutral">Preview</Badge>
               </div>
               <div className="px-4 py-6 text-center">
+                <div className="mx-auto mb-2.5 flex h-8 w-8 items-center justify-center rounded-lg bg-surface-subtle text-ink-muted">
+                  <Bell className="h-4 w-4" />
+                </div>
                 <p className="text-xs font-medium text-ink">
                   No notification feed connected
                 </p>
                 <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
-                  Real-time alerts will appear here once a backend notifications
-                  endpoint is available.
+                  Alerts will appear here once a backend notifications stream is
+                  available.
                 </p>
               </div>
             </div>
           )}
         </Dropdown>
 
-        <div className="h-5 w-px bg-line" aria-hidden="true" />
+        <div className="h-4 w-px bg-line" aria-hidden="true" />
 
         {/* User profile dropdown */}
         {user && (
@@ -120,16 +130,16 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
                 onClick={toggle}
                 aria-expanded={isOpen}
                 aria-label="Open profile menu"
-                className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-transparent px-1.5 py-1 transition-colors hover:border-line hover:bg-surface-subtle"
+                className="flex cursor-pointer items-center gap-2 rounded-lg border border-transparent px-1.5 py-1 transition-colors hover:border-line hover:bg-surface-subtle"
               >
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-cyan-600 text-xs font-semibold text-white">
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sidebar text-[11px] font-semibold text-white ring-1 ring-inset ring-black/10">
                   {getInitials(user.full_name)}
                 </div>
                 <div className="hidden text-left sm:block">
-                  <p className="max-w-[140px] truncate text-xs font-semibold text-ink leading-tight">
+                  <p className="max-w-[140px] truncate text-xs font-semibold leading-tight text-ink">
                     {user.full_name}
                   </p>
-                  <p className="text-[11px] text-ink-muted leading-tight">
+                  <p className="text-[10.5px] leading-tight text-ink-muted">
                     {formatLabel(user.role)}
                   </p>
                 </div>
