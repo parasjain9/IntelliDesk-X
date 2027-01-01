@@ -123,6 +123,27 @@ class IncidentDetailResponse(IncidentResponse):
     tickets: list[TicketResponse] = Field(default_factory=list)
 
 
+class IncidentSeverityBreakdown(BaseModel):
+    """Counts of incidents grouped by severity level."""
+
+    low: int
+    medium: int
+    high: int
+    critical: int
+    unset: int
+
+
+class IncidentSummaryResponse(BaseModel):
+    """Aggregate incident status and severity counts."""
+
+    total: int
+    open: int
+    investigating: int
+    resolved: int
+    closed: int
+    by_severity: IncidentSeverityBreakdown
+
+
 class IncidentDiscoveryRequest(BaseModel):
     """Optional DBSCAN clustering parameters for automated incident discovery."""
 

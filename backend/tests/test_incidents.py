@@ -433,3 +433,161 @@ def test_incident_routes_present_in_openapi_and_docs(client: TestClient) -> None
     assert "get" in paths["/api/v1/incidents/{incident_id}/tickets"]
     assert "post" in paths["/api/v1/incidents/{incident_id}/tickets/{ticket_id}"]
     assert "delete" in paths["/api/v1/incidents/{incident_id}/tickets/{ticket_id}"]
+    assert "/api/v1/incidents/summary" in paths
+    assert "get" in paths["/api/v1/incidents/summary"]
+
+
+def test_list_incidents_search_and_total_count(client: TestClient) -> None:
+    _create_incident(
+        client,
+        title="EU Checkout Latency Spike",
+        description="Elevated p95 latency on payment gateway.",
+        status="open",
+        severity="high",
+    )
+    _create_incident(
+        client,
+        title="SSO SAML Outage",
+        description="Callback gateway returned 502 errors.",
+        status="investigating",
+        severity="critical",
+    )
+    _create_incident(
+        client,
+        title="99% Disk Alert on Worker_01",
+        description="Temp logs filled partition.",
+        status="resolved",
+        severity="low",
+    )
+
+    by_title = client.get("/api/v1/incidents", params={"q": "checkout"})
+    assert by_title.status_code == 200
+    assert by_title.headers["X-Total-Count"] == "1"
+    assert [item["title"] for item in by_title.json()] == ["EU Checkout Latency Spike"]
+
+    by_both = client.get("/api/v1/incidents", params={"q": "GATEWAY"})
+    assert by_both.status_code == 200
+    assert by_both.headers["X-Total-Count"] == "2"
+    assert {item["title"] for item in by_both.json()} == {
+        "EU Checkout Latency Spike",
+        "SSO SAML Outage",
+    }
+
+    by_combined = client.get(
+        "/api/v1/incidents",
+        params={"q": "gateway", "status": "investigating"},
+    )
+    assert by_combined.status_code == 200
+    assert by_combined.headers["X-Total-Count"] == "1"
+    assert [item["title"] for item in by_combined.json()] == ["SSO SAML Outage"]
+
+    # LIKE wildcards are matched literally
+    pct = client.get("/api/v1/incidents", params={"q": "99%"})
+    assert pct.status_code == 200
+    assert pct.headers["X-Total-Count"] == "1"
+    assert [item["title"] for item in pct.json()] == ["99% Disk Alert on Worker_01"]
+
+    underscore = client.get("/api/v1/incidents", params={"q": "worker_01"})
+    assert underscore.status_code == 200
+    assert underscore.headers["X-Total-Count"] == "1"
+    assert [item["title"] for item in underscore.json()] == [
+        "99% Disk Alert on Worker_01"
+    ]
+
+    # Blank search returns total count accurately across pagination
+    blank = client.get("/api/v1/incidents", params={"q": "   ", "limit": 1})
+    assert blank.status_code == 200
+    assert blank.headers["X-Total-Count"] == "3"
+    assert len(blank.json()) == 1
+
+
+def test_incident_summary_counts_and_severity_breakdown(client: TestClient) -> None:
+    empty = client.get("/api/v1/incidents/summary")
+    assert empty.status_code == 200
+    assert empty.json() == {
+        "total": 0,
+        "open": 0,
+        "investigating": 0,
+        "resolved": 0,
+        "closed": 0,
+        "by_severity": {
+            "low": 0,
+            "medium": 0,
+            "high": 0,
+            "critical": 0,
+            "unset": 0,
+        },
+    }
+
+    _create_incident(client, title="Inc 1", status="open", severity="critical")
+    _create_incident(client, title="Inc 2", status="open", severity="high")
+    _create_incident(client, title="Inc 3", status="investigating", severity="high")
+    _create_incident(client, title="Inc 4", status="resolved", severity="medium")
+    _create_incident(client, title="Inc 5", status="closed", severity=None)
+
+    summary = client.get("/api/v1/incidents/summary")
+    assert summary.status_code == 200
+    assert summary.json() == {
+        "total": 5,
+        "open": 2,
+        "investigating": 1,
+        "resolved": 1,
+        "closed": 1,
+        "by_severity": {
+            "low": 0,
+            "medium": 1,
+            "high": 2,
+            "critical": 1,
+            "unset": 1,
+        },
+    }
+
+
+def test_incident_summary_and_search_rbac() -> None:
+    engine = create_db_engine("sqlite:///:memory:")
+    Base.metadata.create_all(bind=engine)
+    session_factory = create_session_factory(engine)
+
+    with session_factory() as seed_session:
+        customer = User(
+            full_name="Customer User",
+            email="cust-inc@example.com",
+            role="customer",
+            is_active=True,
+        )
+        agent = User(
+            full_name="Agent User",
+            email="agent-inc@example.com",
+            role="agent",
+            is_active=True,
+        )
+        seed_session.add_all([customer, agent])
+        seed_session.commit()
+        seed_session.refresh(customer)
+        seed_session.refresh(agent)
+
+    def _override_get_db() -> Generator[Session, None, None]:
+        db = session_factory()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    test_app = create_app()
+    test_app.dependency_overrides[get_db] = _override_get_db
+
+    with TestClient(test_app) as test_client:
+        test_app.dependency_overrides[get_current_active_user] = lambda: customer
+        assert test_client.get("/api/v1/incidents/summary").status_code == 403
+        assert test_client.get("/api/v1/incidents", params={"q": "x"}).status_code == 403
+
+        test_app.dependency_overrides[get_current_active_user] = lambda: agent
+        assert test_client.get("/api/v1/incidents/summary").status_code == 200
+        assert test_client.get("/api/v1/incidents", params={"q": "x"}).status_code == 200
+        assert (
+            test_client.post("/api/v1/incidents", json={"title": "Denied"}).status_code
+            == 403
+        )
+
+    test_app.dependency_overrides.clear()
+    engine.dispose()

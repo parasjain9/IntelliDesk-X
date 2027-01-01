@@ -17,3 +17,30 @@ export interface TicketResponse {
   created_at: string;
   updated_at: string;
 }
+
+export interface TicketCreateRequest {
+  subject: string;
+  description: string;
+  status?: TicketStatus;
+  priority?: TicketPriority | null;
+  queue?: string | null;
+  language?: string | null;
+}
+
+export interface TicketUpdateRequest {
+  subject?: string;
+  description?: string;
+  status?: TicketStatus;
+  priority?: TicketPriority | null;
+  queue?: string | null;
+  language?: string | null;
+  resolution?: string | null;
+}
+
+export interface TicketSummaryResponse {
+  total: number;
+  open: number;
+  in_progress: number;
+  resolved: number;
+  closed: number;
+}

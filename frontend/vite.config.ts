@@ -67,6 +67,29 @@ export default defineConfig(({ command, mode }) => {
         "@": decodeURIComponent(new URL("./src", import.meta.url).pathname),
       },
     },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes("node_modules")) return undefined;
+            if (
+              id.includes("/react/") ||
+              id.includes("/react-dom/") ||
+              id.includes("/react-router")
+            ) {
+              return "vendor-react";
+            }
+            if (id.includes("/axios/")) {
+              return "vendor-http";
+            }
+            if (id.includes("/lucide-react/")) {
+              return "vendor-icons";
+            }
+            return undefined;
+          },
+        },
+      },
+    },
     server: {
       port: 5173,
       strictPort: false,

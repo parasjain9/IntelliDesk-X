@@ -40,6 +40,7 @@ const PUBLIC_AUTH_PATHS = [
   "/api/v1/auth/resend-verification-otp",
   "/api/v1/auth/forgot-password",
   "/api/v1/auth/reset-password",
+  "/api/v1/auth/logout",
 ];
 
 function isPublicAuthRequest(url: string): boolean {

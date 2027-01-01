@@ -1,17 +1,29 @@
-from fastapi import FastAPI, Request, Response
+import logging
+
+from fastapi import Depends, FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from app.api.routes.auth import router as auth_router
 from app.api.routes.incidents import router as incidents_router
 from app.api.routes.intelligence import router as intelligence_router
+from app.api.routes.knowledge import router as knowledge_router
+from app.api.routes.notifications import activity_router, notifications_router
 from app.api.routes.predictions import router as predictions_router
 from app.api.routes.rag import router as rag_router
 from app.api.routes.tickets import router as tickets_router
+from app.api.routes.users import router as users_router
 from app.core.config import get_settings
+from app.core.database import get_db
+from app.core.rate_limit import check_redis_readiness
+
+logger = logging.getLogger(__name__)
 
 ALLOWED_CORS_METHODS = ["GET", "POST", "PATCH", "DELETE", "OPTIONS"]
 ALLOWED_CORS_HEADERS = ["Authorization", "Content-Type", "Accept"]
-EXPOSED_CORS_HEADERS = ["Retry-After", "X-Auth-Error"]
+EXPOSED_CORS_HEADERS = ["Retry-After", "X-Auth-Error", "X-Total-Count"]
 HSTS_HEADER_VALUE = "max-age=31536000; includeSubDomains"
 
 
@@ -64,8 +76,12 @@ def create_app() -> FastAPI:
     application.include_router(tickets_router, prefix="/api/v1")
     application.include_router(incidents_router, prefix="/api/v1")
     application.include_router(predictions_router, prefix="/api/v1")
+    application.include_router(knowledge_router, prefix="/api/v1")
     application.include_router(rag_router, prefix="/api/v1")
     application.include_router(intelligence_router, prefix="/api/v1")
+    application.include_router(notifications_router, prefix="/api/v1")
+    application.include_router(activity_router, prefix="/api/v1")
+    application.include_router(users_router, prefix="/api/v1")
 
     @application.get("/", tags=["General"])
     def read_root() -> dict[str, str]:
@@ -81,6 +97,46 @@ def create_app() -> FastAPI:
     def health_check() -> dict[str, str]:
         """Return a simple liveness health status."""
         return {"status": "healthy"}
+
+    @application.get("/health/ready", tags=["Health"])
+    def readiness_check(db: Session = Depends(get_db)) -> JSONResponse:
+        """Verify PostgreSQL and Redis connectivity without exposing internal details."""
+        database_status = "healthy"
+        try:
+            bind = db.get_bind()
+            if bind is not None and bind.dialect.name == "postgresql":
+                db.execute(text("SET LOCAL statement_timeout = '2s'"))
+            db.execute(text("SELECT 1"))
+        except Exception as exc:
+            logger.error(
+                "Database readiness check failed: error_type=%s",
+                type(exc).__name__,
+            )
+            database_status = "unhealthy"
+            try:
+                db.rollback()
+            except Exception:
+                pass
+
+        redis_status = check_redis_readiness()
+        dependencies_healthy = (
+            database_status == "healthy" and redis_status != "unhealthy"
+        )
+        http_status = (
+            status.HTTP_200_OK
+            if dependencies_healthy
+            else status.HTTP_503_SERVICE_UNAVAILABLE
+        )
+        return JSONResponse(
+            status_code=http_status,
+            content={
+                "status": "ready" if dependencies_healthy else "not_ready",
+                "dependencies": {
+                    "database": database_status,
+                    "redis": redis_status,
+                },
+            },
+        )
 
     return application
 

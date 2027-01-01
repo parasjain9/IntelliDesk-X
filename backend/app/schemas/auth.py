@@ -180,3 +180,27 @@ class ResetPasswordResponse(BaseModel):
     """Response returned after successfully resetting a password."""
 
     message: str
+
+
+class LogoutResponse(BaseModel):
+    """Response returned after server-side session revocation."""
+
+    message: str
+
+
+class ChangePasswordRequest(BaseModel):
+    """Request schema for an authenticated user changing their password."""
+
+    current_password: str = Field(..., min_length=1, max_length=128)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password(cls, value: str) -> str:
+        return _validate_non_blank_password(value)
+
+
+class ChangePasswordResponse(BaseModel):
+    """Response returned after successfully changing a password."""
+
+    message: str

@@ -90,6 +90,8 @@ class Settings(BaseSettings):
     rate_limit_resend_otp_window_seconds: int = 60
     rate_limit_forgot_password_max_requests: int = 5
     rate_limit_forgot_password_window_seconds: int = 60
+    rate_limit_reset_password_max_requests: int = 5
+    rate_limit_reset_password_window_seconds: int = 60
     rate_limit_predictions_max_requests: int = 30
     rate_limit_predictions_window_seconds: int = 60
     rate_limit_rag_max_requests: int = 15

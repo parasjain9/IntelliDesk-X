@@ -1,5 +1,6 @@
 import {
   Activity,
+  Bell,
   BookOpen,
   LayoutDashboard,
   PanelLeftClose,
@@ -8,12 +9,14 @@ import {
   ShieldCheck,
   Sparkles,
   Ticket,
+  Users,
   X,
 } from "lucide-react";
 import { NavLink } from "react-router-dom";
 
 import { BrandMark } from "@/components/ui/BrandMark";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { useAuth } from "@/hooks/useAuth";
 import { cn } from "@/utils/cn";
 
 export interface NavItem {
@@ -21,6 +24,7 @@ export interface NavItem {
   to: string;
   icon: typeof LayoutDashboard;
   badge?: string;
+  adminOnly?: boolean;
 }
 
 export const NAV_SECTIONS: { heading: string; items: NavItem[] }[] = [
@@ -28,20 +32,24 @@ export const NAV_SECTIONS: { heading: string; items: NavItem[] }[] = [
     heading: "Workspace",
     items: [
       { label: "Overview", to: "/", icon: LayoutDashboard },
-      { label: "Tickets", to: "/tickets", icon: Ticket, badge: "Planned" },
-      { label: "Incidents", to: "/incidents", icon: Activity, badge: "Planned" },
+      { label: "Tickets", to: "/tickets", icon: Ticket },
+      { label: "Incidents", to: "/incidents", icon: Activity },
+      { label: "Activity", to: "/activity", icon: Bell },
     ],
   },
   {
     heading: "AI & Knowledge",
     items: [
-      { label: "Intelligence", to: "/intelligence", icon: Sparkles, badge: "Planned" },
-      { label: "Knowledge Base", to: "/knowledge-base", icon: BookOpen, badge: "Planned" },
+      { label: "Intelligence", to: "/intelligence", icon: Sparkles },
+      { label: "Knowledge Base", to: "/knowledge-base", icon: BookOpen },
     ],
   },
   {
     heading: "System",
-    items: [{ label: "Settings", to: "/settings", icon: Settings, badge: "Planned" }],
+    items: [
+      { label: "Users", to: "/users", icon: Users, adminOnly: true },
+      { label: "Settings", to: "/settings", icon: Settings },
+    ],
   },
 ];
 
@@ -58,6 +66,8 @@ export function Sidebar({
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
   const expanded = !collapsed || mobileOpen;
 
   return (
@@ -112,7 +122,9 @@ export function Sidebar({
                 </p>
               )}
               <ul className="space-y-0.5">
-                {section.items.map((item) => {
+                {section.items
+                  .filter((item) => !item.adminOnly || isAdmin)
+                  .map((item) => {
                   const Icon = item.icon;
                   return (
                     <li key={item.to}>

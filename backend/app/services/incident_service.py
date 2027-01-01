@@ -1,13 +1,45 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.incident import Incident
 from app.models.ticket import Ticket
 from app.schemas.incident import IncidentCreate, IncidentUpdate
-from app.services import ticket_service
+from app.services import notification_service, ticket_service
+
+_INCIDENT_STATUS_KEYS = ("open", "investigating", "resolved", "closed")
+_INCIDENT_SEVERITY_KEYS = ("low", "medium", "high", "critical")
+
+
+def _escape_like_pattern(raw: str) -> str:
+    """Escape SQL LIKE wildcards so user search input is matched literally."""
+    return raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _apply_incident_filters(
+    statement,
+    *,
+    status: str | None = None,
+    severity: str | None = None,
+    search: str | None = None,
+):
+    if status is not None:
+        statement = statement.where(Incident.status == status)
+    if severity is not None:
+        statement = statement.where(Incident.severity == severity)
+    if search is not None:
+        cleaned = search.strip()
+        if cleaned:
+            pattern = f"%{_escape_like_pattern(cleaned)}%"
+            statement = statement.where(
+                or_(
+                    Incident.title.ilike(pattern, escape="\\"),
+                    Incident.description.ilike(pattern, escape="\\"),
+                )
+            )
+    return statement
 
 
 class IncidentNotFoundError(Exception):
@@ -33,8 +65,14 @@ def _as_utc_comparable(value: datetime) -> datetime:
     return value
 
 
-def create_incident(db: Session, payload: IncidentCreate) -> Incident:
-    """Create and persist a new incident record."""
+def create_incident(
+    db: Session,
+    payload: IncidentCreate,
+    *,
+    actor_id: int | None = None,
+    actor_role: str | None = None,
+) -> Incident:
+    """Create and persist a new incident record with atomic activity/notifications."""
     data = payload.model_dump(exclude_none=False)
     # Let SQLAlchemy model defaults populate timestamps when omitted.
     if data.get("first_seen_at") is None:
@@ -45,6 +83,17 @@ def create_incident(db: Session, payload: IncidentCreate) -> Incident:
     incident = Incident(**data)
     db.add(incident)
     try:
+        db.flush()
+        notification_service.stage_incident_created_event(
+            db,
+            incident.id,
+            title=incident.title,
+            status=incident.status,
+            severity=incident.severity,
+            actor_id=actor_id,
+            actor_role=actor_role,
+            discovered=False,
+        )
         db.commit()
     except SQLAlchemyError:
         db.rollback()
@@ -78,14 +127,15 @@ def get_incidents(
     limit: int = 20,
     status: str | None = None,
     severity: str | None = None,
+    search: str | None = None,
 ) -> list[Incident]:
-    """List incidents with pagination and optional status/severity filters."""
-    statement = select(Incident)
-
-    if status is not None:
-        statement = statement.where(Incident.status == status)
-    if severity is not None:
-        statement = statement.where(Incident.severity == severity)
+    """List incidents with pagination and optional status/severity/search filters."""
+    statement = _apply_incident_filters(
+        select(Incident),
+        status=status,
+        severity=severity,
+        search=search,
+    )
 
     statement = (
         statement.order_by(Incident.last_seen_at.desc(), Incident.id.desc())
@@ -95,10 +145,65 @@ def get_incidents(
     return list(db.scalars(statement).all())
 
 
+def count_incidents(
+    db: Session,
+    *,
+    status: str | None = None,
+    severity: str | None = None,
+    search: str | None = None,
+) -> int:
+    """Count incidents matching the supplied filters."""
+    statement = _apply_incident_filters(
+        select(func.count(Incident.id)),
+        status=status,
+        severity=severity,
+        search=search,
+    )
+    return int(db.scalar(statement) or 0)
+
+
+def get_incident_summary(db: Session) -> dict[str, object]:
+    """Return aggregate incident counts grouped by status and severity."""
+    status_counts: dict[str, int] = {key: 0 for key in _INCIDENT_STATUS_KEYS}
+    total = 0
+    for row_status, row_count in db.execute(
+        select(Incident.status, func.count(Incident.id)).group_by(Incident.status)
+    ).all():
+        numeric = int(row_count)
+        total += numeric
+        if row_status in status_counts:
+            status_counts[row_status] = numeric
+
+    severity_counts: dict[str, int] = {key: 0 for key in _INCIDENT_SEVERITY_KEYS}
+    unset_count = 0
+    for row_severity, row_count in db.execute(
+        select(Incident.severity, func.count(Incident.id)).group_by(Incident.severity)
+    ).all():
+        numeric = int(row_count)
+        if row_severity is None:
+            unset_count += numeric
+        elif row_severity in severity_counts:
+            severity_counts[row_severity] = numeric
+        else:
+            unset_count += numeric
+
+    return {
+        "total": total,
+        **status_counts,
+        "by_severity": {
+            **severity_counts,
+            "unset": unset_count,
+        },
+    }
+
+
 def update_incident(
     db: Session,
     incident_id: int,
     payload: IncidentUpdate,
+    *,
+    actor_id: int | None = None,
+    actor_role: str | None = None,
 ) -> Incident | None:
     """Partially update an existing incident, returning None if not found."""
     incident = get_incident_by_id(db, incident_id)
@@ -114,10 +219,25 @@ def update_incident(
     if _as_utc_comparable(new_last_seen) < _as_utc_comparable(new_first_seen):
         raise ValueError("last_seen_at cannot be earlier than first_seen_at.")
 
+    changes: dict[str, tuple[object, object]] = {}
     for field_name, field_value in updates.items():
-        setattr(incident, field_name, field_value)
+        previous_value = getattr(incident, field_name)
+        if previous_value != field_value:
+            changes[field_name] = (previous_value, field_value)
+            setattr(incident, field_name, field_value)
+
+    if not changes:
+        return incident
 
     try:
+        db.flush()
+        notification_service.stage_incident_updated_events(
+            db,
+            incident.id,
+            changes,
+            actor_id=actor_id,
+            actor_role=actor_role,
+        )
         db.commit()
     except SQLAlchemyError:
         db.rollback()
@@ -126,7 +246,13 @@ def update_incident(
     return incident
 
 
-def delete_incident(db: Session, incident_id: int) -> bool:
+def delete_incident(
+    db: Session,
+    incident_id: int,
+    *,
+    actor_id: int | None = None,
+    actor_role: str | None = None,
+) -> bool:
     """Delete an incident while preserving all associated tickets (incident_id=NULL)."""
     incident = get_incident_by_id(db, incident_id)
     if incident is None:
@@ -140,6 +266,12 @@ def delete_incident(db: Session, incident_id: int) -> bool:
             update(Ticket)
             .where(Ticket.incident_id == incident_id)
             .values(incident_id=None)
+        )
+        notification_service.stage_incident_deleted_event(
+            db,
+            incident_id,
+            actor_id=actor_id,
+            actor_role=actor_role,
         )
         db.delete(incident)
         db.commit()
@@ -175,6 +307,9 @@ def associate_ticket(
     db: Session,
     incident_id: int,
     ticket_id: int,
+    *,
+    actor_id: int | None = None,
+    actor_role: str | None = None,
 ) -> Ticket:
     """Associate an existing ticket with an incident."""
     incident = get_incident_by_id(db, incident_id)
@@ -196,6 +331,16 @@ def associate_ticket(
 
     ticket.incident_id = incident_id
     try:
+        db.flush()
+        notification_service.stage_incident_ticket_link_event(
+            db,
+            incident_id=incident_id,
+            ticket_id=ticket_id,
+            assigned_agent_id=ticket.assigned_to_id,
+            linked=True,
+            actor_id=actor_id,
+            actor_role=actor_role,
+        )
         db.commit()
     except SQLAlchemyError:
         db.rollback()
@@ -208,6 +353,9 @@ def remove_ticket_from_incident(
     db: Session,
     incident_id: int,
     ticket_id: int,
+    *,
+    actor_id: int | None = None,
+    actor_role: str | None = None,
 ) -> Ticket:
     """Detach a ticket from the specified incident without deleting the ticket."""
     incident = get_incident_by_id(db, incident_id)
@@ -225,6 +373,16 @@ def remove_ticket_from_incident(
 
     ticket.incident_id = None
     try:
+        db.flush()
+        notification_service.stage_incident_ticket_link_event(
+            db,
+            incident_id=incident_id,
+            ticket_id=ticket_id,
+            assigned_agent_id=ticket.assigned_to_id,
+            linked=False,
+            actor_id=actor_id,
+            actor_role=actor_role,
+        )
         db.commit()
     except SQLAlchemyError:
         db.rollback()

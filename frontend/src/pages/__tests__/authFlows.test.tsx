@@ -25,6 +25,8 @@ vi.mock("@/api/authApi", () => ({
     forgotPassword: vi.fn(),
     resetPassword: vi.fn(),
     me: vi.fn(),
+    logout: vi.fn(),
+    changePassword: vi.fn(),
   },
 }));
 

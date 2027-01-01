@@ -72,3 +72,104 @@ class IntelligenceResponse(BaseModel):
     retrieved_sources: list[IntelligenceSource] = Field(default_factory=list)
     component_status: dict[str, ComponentResult]
     partial_failure: bool
+
+
+class ModelAvailabilityItem(BaseModel):
+    """Availability status of one AI/ML/RAG capability (never leaks paths or keys)."""
+
+    key: str
+    name: str
+    task: str
+    model_name: str
+    available: bool
+    confidence_supported: bool
+    status_detail: str
+    notes: str | None = None
+
+
+class CountBreakdownItem(BaseModel):
+    """Label/count pair returned by database aggregations."""
+
+    label: str
+    count: int
+
+
+class CustomerVolumeItem(BaseModel):
+    """Anonymized ticket history summary for a single customer ID."""
+
+    customer_id: int | None
+    total_tickets: int
+    open_tickets: int
+    resolved_tickets: int
+
+
+class AgentWorkloadItem(BaseModel):
+    """Ticket workload summary grouped by assigned agent ID."""
+
+    agent_id: int | None
+    assigned_tickets: int
+    active_tickets: int
+    resolved_tickets: int
+
+
+class RecurringSubjectItem(BaseModel):
+    """Repeated exact ticket subject observed in the database."""
+
+    subject: str
+    count: int
+
+
+class TicketInsightsSummary(BaseModel):
+    """Real PostgreSQL ticket aggregations powering AI & support insights."""
+
+    total: int
+    open: int
+    in_progress: int
+    resolved: int
+    closed: int
+    recent_7d_count: int
+    unassigned_to_incident_count: int
+    resolution_rate_pct: float
+    by_queue: list[CountBreakdownItem]
+    by_priority: list[CountBreakdownItem]
+    by_sentiment: list[CountBreakdownItem]
+    by_language: list[CountBreakdownItem]
+
+
+class IncidentInsightsSummary(BaseModel):
+    """Real PostgreSQL incident aggregations."""
+
+    total: int
+    open: int
+    investigating: int
+    resolved: int
+    closed: int
+    discovered_cluster_count: int
+
+
+class KnowledgeInsightsSummary(BaseModel):
+    """Real PostgreSQL vector store and document counts."""
+
+    total_documents: int
+    total_chunks: int
+    by_source_type: list[CountBreakdownItem]
+
+
+class CustomerIntelligenceSummary(BaseModel):
+    """Aggregated customer issue history, repeat subjects, and agent workload."""
+
+    top_customers: list[CustomerVolumeItem]
+    agent_workload: list[AgentWorkloadItem]
+    recurring_subjects: list[RecurringSubjectItem]
+
+
+class IntelligenceOverviewResponse(BaseModel):
+    """Read-only AI Intelligence overview backed solely by real DB & config state."""
+
+    models: list[ModelAvailabilityItem]
+    tickets: TicketInsightsSummary
+    incidents: IncidentInsightsSummary
+    knowledge: KnowledgeInsightsSummary
+    customer_intelligence: CustomerIntelligenceSummary
+    retrieval_telemetry_available: bool
+    dataset_limitations: list[str]

@@ -104,3 +104,19 @@ class TicketResponse(BaseModel):
     incident_id: int | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class TicketSummaryResponse(BaseModel):
+    """Aggregate status counts for tickets visible to the requesting user."""
+
+    total: int
+    open: int
+    in_progress: int
+    resolved: int
+    closed: int
+
+
+class TicketAssignRequest(BaseModel):
+    """Admin request schema to assign, reassign, or unassign a support ticket."""
+
+    assigned_to_id: int | None = Field(default=None, ge=1)

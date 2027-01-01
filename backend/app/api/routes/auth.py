@@ -12,8 +12,11 @@ from app.core.rate_limit import ip_rate_limit
 from app.core.security import get_current_active_user
 from app.models.user import User
 from app.schemas.auth import (
+    ChangePasswordRequest,
+    ChangePasswordResponse,
     ForgotPasswordRequest,
     ForgotPasswordResponse,
+    LogoutResponse,
     RegisterResponse,
     ResendVerificationOTPRequest,
     ResendVerificationOTPResponse,
@@ -26,11 +29,13 @@ from app.schemas.auth import (
     VerifyEmailRequest,
     VerifyEmailResponse,
 )
-from app.services import auth_service
+from app.schemas.user import UserProfileUpdateRequest
+from app.services import auth_service, user_service
 from app.services.auth_service import (
     AuthConfigError,
     DuplicateEmailError,
     EmailAlreadyVerifiedError,
+    InvalidCurrentPasswordError,
     InvalidOTPError,
     InvalidResetTokenError,
     OTPCooldownError,
@@ -67,6 +72,11 @@ _limit_forgot_password = ip_rate_limit(
     "auth_forgot_password",
     "rate_limit_forgot_password_max_requests",
     "rate_limit_forgot_password_window_seconds",
+)
+_limit_reset_password = ip_rate_limit(
+    "auth_reset_password",
+    "rate_limit_reset_password_max_requests",
+    "rate_limit_reset_password_window_seconds",
 )
 
 _DATABASE_ERROR_DETAIL = "A database error occurred while processing the request."
@@ -276,6 +286,7 @@ def forgot_password(
 )
 def reset_password(
     payload: ResetPasswordRequest,
+    _rate_limit: None = Depends(_limit_reset_password),
     db: Session = Depends(get_db),
 ) -> ResetPasswordResponse:
     """Reset a user's password using a valid single-use reset token."""
@@ -374,3 +385,87 @@ def read_current_user(
 ) -> UserResponse:
     """Return the currently authenticated active user's profile."""
     return current_user
+
+
+@router.patch(
+    "/me",
+    response_model=UserResponse,
+    status_code=status.HTTP_200_OK,
+)
+def update_current_user_profile(
+    payload: UserProfileUpdateRequest,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+) -> UserResponse:
+    """Update safe self-service profile fields (full_name only)."""
+    try:
+        return user_service.update_own_profile(
+            db,
+            user_id=current_user.id,
+            full_name=payload.full_name,
+        )
+    except SQLAlchemyError as exc:
+        _log_database_error("update_profile", exc)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=_DATABASE_ERROR_DETAIL,
+        ) from None
+
+
+@router.post(
+    "/logout",
+    response_model=LogoutResponse,
+    status_code=status.HTTP_200_OK,
+)
+def logout(
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+) -> LogoutResponse:
+    """Revoke all existing JWT access tokens for the authenticated user."""
+    try:
+        auth_service.revoke_user_tokens(db, user_id=current_user.id)
+    except SQLAlchemyError as exc:
+        _log_database_error("logout", exc)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=_DATABASE_ERROR_DETAIL,
+        ) from None
+
+    return LogoutResponse(
+        message="Signed out successfully. Existing access tokens have been revoked."
+    )
+
+
+@router.post(
+    "/change-password",
+    response_model=ChangePasswordResponse,
+    status_code=status.HTTP_200_OK,
+)
+def change_password(
+    payload: ChangePasswordRequest,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+) -> ChangePasswordResponse:
+    """Change the authenticated user's password and revoke existing JWTs."""
+    try:
+        auth_service.change_password(
+            db,
+            user_id=current_user.id,
+            current_password=payload.current_password,
+            new_password=payload.new_password,
+        )
+    except InvalidCurrentPasswordError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from None
+    except SQLAlchemyError as exc:
+        _log_database_error("change_password", exc)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=_DATABASE_ERROR_DETAIL,
+        ) from None
+
+    return ChangePasswordResponse(
+        message="Password changed successfully. Please sign in again with your new password."
+    )

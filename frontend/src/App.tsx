@@ -1,18 +1,69 @@
+import { Suspense, lazy, type ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 import { AuthProvider } from "@/auth/AuthContext";
 import { ProtectedRoute } from "@/auth/ProtectedRoute";
+import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
+import { RouteFallback } from "@/components/ui/RouteFallback";
 import { ToastViewport } from "@/components/ui/Toast";
 import { ToastProvider } from "@/hooks/useToast";
 import { AppLayout } from "@/layouts/AppLayout";
 import { AuthLayout } from "@/layouts/AuthLayout";
-import { ForgotPasswordPage } from "@/pages/ForgotPasswordPage";
 import { LoginPage } from "@/pages/LoginPage";
-import { OverviewPage } from "@/pages/OverviewPage";
 import { RegisterPage } from "@/pages/RegisterPage";
-import { ResetPasswordPage } from "@/pages/ResetPasswordPage";
-import { SectionUnavailablePage } from "@/pages/SectionUnavailablePage";
-import { VerifyEmailPage } from "@/pages/VerifyEmailPage";
+
+// Lazy-load secondary auth flows and all major authenticated feature modules.
+const VerifyEmailPage = lazy(() =>
+  import("@/pages/VerifyEmailPage").then((m) => ({ default: m.VerifyEmailPage })),
+);
+const ForgotPasswordPage = lazy(() =>
+  import("@/pages/ForgotPasswordPage").then((m) => ({
+    default: m.ForgotPasswordPage,
+  })),
+);
+const ResetPasswordPage = lazy(() =>
+  import("@/pages/ResetPasswordPage").then((m) => ({
+    default: m.ResetPasswordPage,
+  })),
+);
+const OverviewPage = lazy(() =>
+  import("@/pages/OverviewPage").then((m) => ({ default: m.OverviewPage })),
+);
+const TicketsPage = lazy(() =>
+  import("@/pages/TicketsPage").then((m) => ({ default: m.TicketsPage })),
+);
+const IncidentsPage = lazy(() =>
+  import("@/pages/IncidentsPage").then((m) => ({ default: m.IncidentsPage })),
+);
+const IntelligenceStudioPage = lazy(() =>
+  import("@/pages/IntelligenceStudioPage").then((m) => ({
+    default: m.IntelligenceStudioPage,
+  })),
+);
+const KnowledgeBasePage = lazy(() =>
+  import("@/pages/KnowledgeBasePage").then((m) => ({
+    default: m.KnowledgeBasePage,
+  })),
+);
+const ActivityCenterPage = lazy(() =>
+  import("@/pages/ActivityCenterPage").then((m) => ({
+    default: m.ActivityCenterPage,
+  })),
+);
+const UsersPage = lazy(() =>
+  import("@/pages/UsersPage").then((m) => ({ default: m.UsersPage })),
+);
+const SettingsPage = lazy(() =>
+  import("@/pages/SettingsPage").then((m) => ({ default: m.SettingsPage })),
+);
+
+function LazyRoute({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <ErrorBoundary name={name}>
+      <Suspense fallback={<RouteFallback />}>{children}</Suspense>
+    </ErrorBoundary>
+  );
+}
 
 export function App() {
   return (
@@ -20,7 +71,7 @@ export function App() {
       <AuthProvider>
         <BrowserRouter>
           <Routes>
-            {/* Public authentication routes */}
+            {/* Public authentication routes (login/register eager for fast entry) */}
             <Route
               path="/login"
               element={
@@ -41,7 +92,9 @@ export function App() {
               path="/verify-email"
               element={
                 <AuthLayout>
-                  <VerifyEmailPage />
+                  <LazyRoute name="verify-email">
+                    <VerifyEmailPage />
+                  </LazyRoute>
                 </AuthLayout>
               }
             />
@@ -49,7 +102,9 @@ export function App() {
               path="/forgot-password"
               element={
                 <AuthLayout>
-                  <ForgotPasswordPage />
+                  <LazyRoute name="forgot-password">
+                    <ForgotPasswordPage />
+                  </LazyRoute>
                 </AuthLayout>
               }
             />
@@ -57,7 +112,9 @@ export function App() {
               path="/reset-password"
               element={
                 <AuthLayout>
-                  <ResetPasswordPage />
+                  <LazyRoute name="reset-password">
+                    <ResetPasswordPage />
+                  </LazyRoute>
                 </AuthLayout>
               }
             />
@@ -70,73 +127,68 @@ export function App() {
                 </ProtectedRoute>
               }
             >
-              <Route path="/" element={<OverviewPage />} />
+              <Route
+                path="/"
+                element={
+                  <LazyRoute name="overview">
+                    <OverviewPage />
+                  </LazyRoute>
+                }
+              />
               <Route
                 path="/tickets"
                 element={
-                  <SectionUnavailablePage
-                    title="Tickets Workspace"
-                    description="The interactive ticket queue, creation drawer, filters, and detail view are scheduled for the next frontend phase."
-                    backendEndpoints={[
-                      "GET /api/v1/tickets",
-                      "POST /api/v1/tickets",
-                      "GET /api/v1/tickets/{ticket_id}",
-                      "PATCH /api/v1/tickets/{ticket_id}",
-                      "DELETE /api/v1/tickets/{ticket_id}",
-                    ]}
-                  />
+                  <LazyRoute name="tickets">
+                    <TicketsPage />
+                  </LazyRoute>
                 }
               />
               <Route
                 path="/incidents"
                 element={
-                  <SectionUnavailablePage
-                    title="Incidents & Discovery"
-                    description="Clustered incident inspection, ticket linking, and administrator-triggered DBSCAN discovery controls are planned next."
-                    backendEndpoints={[
-                      "GET /api/v1/incidents",
-                      "POST /api/v1/incidents",
-                      "POST /api/v1/incidents/discover",
-                      "GET /api/v1/incidents/{incident_id}",
-                      "POST /api/v1/incidents/{incident_id}/tickets/{ticket_id}",
-                    ]}
-                  />
+                  <LazyRoute name="incidents">
+                    <IncidentsPage />
+                  </LazyRoute>
                 }
               />
               <Route
                 path="/intelligence"
                 element={
-                  <SectionUnavailablePage
-                    title="Intelligence Studio"
-                    description="The interactive workbench for unified ticket analysis, queue/priority/sentiment predictions, and similar-ticket lookup is coming soon."
-                    backendEndpoints={[
-                      "POST /api/v1/intelligence/analyze",
-                      "POST /api/v1/predictions/queue",
-                      "POST /api/v1/predictions/priority",
-                      "POST /api/v1/predictions/sentiment",
-                      "POST /api/v1/predictions/similar-tickets",
-                    ]}
-                  />
+                  <LazyRoute name="intelligence">
+                    <IntelligenceStudioPage />
+                  </LazyRoute>
                 }
               />
               <Route
                 path="/knowledge-base"
                 element={
-                  <SectionUnavailablePage
-                    title="Knowledge Base & RAG"
-                    description="Semantic knowledge search and grounded RAG Q&A powered by pgvector and your OpenAI-compatible LLM provider will live here."
-                    backendEndpoints={["POST /api/v1/rag/ask"]}
-                  />
+                  <LazyRoute name="knowledge-base">
+                    <KnowledgeBasePage />
+                  </LazyRoute>
+                }
+              />
+              <Route
+                path="/activity"
+                element={
+                  <LazyRoute name="activity">
+                    <ActivityCenterPage />
+                  </LazyRoute>
+                }
+              />
+              <Route
+                path="/users"
+                element={
+                  <LazyRoute name="users">
+                    <UsersPage />
+                  </LazyRoute>
                 }
               />
               <Route
                 path="/settings"
                 element={
-                  <SectionUnavailablePage
-                    title="Account & Settings"
-                    description="Profile editing, user administration, and system preferences will be added in a subsequent release."
-                    backendEndpoints={["GET /api/v1/auth/me", "GET /health"]}
-                  />
+                  <LazyRoute name="settings">
+                    <SettingsPage />
+                  </LazyRoute>
                 }
               />
             </Route>

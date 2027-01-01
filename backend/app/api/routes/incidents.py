@@ -14,6 +14,7 @@ from app.schemas.incident import (
     IncidentResponse,
     IncidentSeverity,
     IncidentStatus,
+    IncidentSummaryResponse,
     IncidentUpdate,
 )
 from app.schemas.ticket import TicketResponse
@@ -43,12 +44,17 @@ _DATABASE_ERROR_DETAIL = "A database error occurred while processing the request
 )
 def create_incident(
     payload: IncidentCreate,
-    _current_user: User = Depends(require_role("admin")),
+    current_user: User = Depends(require_role("admin")),
     db: Session = Depends(get_db),
 ) -> IncidentResponse:
     """Create a new incident."""
     try:
-        return incident_service.create_incident(db, payload)
+        return incident_service.create_incident(
+            db,
+            payload,
+            actor_id=current_user.id,
+            actor_role=current_user.role,
+        )
     except SQLAlchemyError:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -62,6 +68,7 @@ def create_incident(
     status_code=status.HTTP_200_OK,
 )
 def list_incidents(
+    response: Response,
     skip: int = Query(default=0, ge=0, description="Number of records to skip."),
     limit: int = Query(
         default=20,
@@ -78,18 +85,51 @@ def list_incidents(
         default=None,
         description="Filter incidents by severity.",
     ),
+    search: str | None = Query(
+        default=None,
+        alias="q",
+        max_length=200,
+        description="Case-insensitive search across incident title and description.",
+    ),
     _current_user: User = Depends(require_role("agent", "admin")),
     db: Session = Depends(get_db),
 ) -> list[IncidentResponse]:
-    """List incidents with pagination and optional status/severity filters."""
+    """List incidents with pagination and optional status/severity/search filters."""
     try:
+        total = incident_service.count_incidents(
+            db,
+            status=status_filter,
+            severity=severity,
+            search=search,
+        )
+        response.headers["X-Total-Count"] = str(total)
         return incident_service.get_incidents(
             db,
             skip=skip,
             limit=limit,
             status=status_filter,
             severity=severity,
+            search=search,
         )
+    except SQLAlchemyError:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=_DATABASE_ERROR_DETAIL,
+        ) from None
+
+
+@router.get(
+    "/summary",
+    response_model=IncidentSummaryResponse,
+    status_code=status.HTTP_200_OK,
+)
+def get_incident_summary(
+    _current_user: User = Depends(require_role("agent", "admin")),
+    db: Session = Depends(get_db),
+) -> IncidentSummaryResponse:
+    """Return aggregate incident status and severity counts (agent/admin only)."""
+    try:
+        return IncidentSummaryResponse(**incident_service.get_incident_summary(db))
     except SQLAlchemyError:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -195,12 +235,18 @@ def get_incident(
 def update_incident(
     incident_id: int,
     payload: IncidentUpdate,
-    _current_user: User = Depends(require_role("admin")),
+    current_user: User = Depends(require_role("admin")),
     db: Session = Depends(get_db),
 ) -> IncidentResponse:
     """Partially update an existing incident."""
     try:
-        incident = incident_service.update_incident(db, incident_id, payload)
+        incident = incident_service.update_incident(
+            db,
+            incident_id,
+            payload,
+            actor_id=current_user.id,
+            actor_role=current_user.role,
+        )
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -226,12 +272,17 @@ def update_incident(
 )
 def delete_incident(
     incident_id: int,
-    _current_user: User = Depends(require_role("admin")),
+    current_user: User = Depends(require_role("admin")),
     db: Session = Depends(get_db),
 ) -> Response:
     """Delete an incident while preserving its associated tickets."""
     try:
-        deleted = incident_service.delete_incident(db, incident_id)
+        deleted = incident_service.delete_incident(
+            db,
+            incident_id,
+            actor_id=current_user.id,
+            actor_role=current_user.role,
+        )
     except SQLAlchemyError:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -293,12 +344,18 @@ def list_incident_tickets(
 def associate_ticket_with_incident(
     incident_id: int,
     ticket_id: int,
-    _current_user: User = Depends(require_role("admin")),
+    current_user: User = Depends(require_role("admin")),
     db: Session = Depends(get_db),
 ) -> TicketResponse:
     """Associate an existing ticket with an incident."""
     try:
-        return incident_service.associate_ticket(db, incident_id, ticket_id)
+        return incident_service.associate_ticket(
+            db,
+            incident_id,
+            ticket_id,
+            actor_id=current_user.id,
+            actor_role=current_user.role,
+        )
     except (IncidentNotFoundError, TicketNotFoundError) as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -323,12 +380,18 @@ def associate_ticket_with_incident(
 def remove_ticket_from_incident(
     incident_id: int,
     ticket_id: int,
-    _current_user: User = Depends(require_role("admin")),
+    current_user: User = Depends(require_role("admin")),
     db: Session = Depends(get_db),
 ) -> Response:
     """Remove a ticket's association with an incident without deleting the ticket."""
     try:
-        incident_service.remove_ticket_from_incident(db, incident_id, ticket_id)
+        incident_service.remove_ticket_from_incident(
+            db,
+            incident_id,
+            ticket_id,
+            actor_id=current_user.id,
+            actor_role=current_user.role,
+        )
     except (
         IncidentNotFoundError,
         TicketNotFoundError,

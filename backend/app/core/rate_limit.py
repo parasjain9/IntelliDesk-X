@@ -150,13 +150,13 @@ class RedisRateLimitBackend:
         self._client: Any | None = None
         self._script: Any | None = None
 
-    def _get_script(self) -> Any:
-        if self._script is not None:
-            return self._script
+    def _get_client(self) -> Any:
+        if self._client is not None:
+            return self._client
 
         with self._lock:
-            if self._script is not None:
-                return self._script
+            if self._client is not None:
+                return self._client
 
             try:
                 import redis  # noqa: PLC0415
@@ -173,6 +173,28 @@ class RedisRateLimitBackend:
                     socket_timeout=2,
                     decode_responses=True,
                 )
+            except Exception as exc:
+                logger.error(
+                    "Redis client initialization failed: error_type=%s",
+                    type(exc).__name__,
+                )
+                raise RateLimitUnavailableError(
+                    "Distributed rate limiting backend is unavailable."
+                ) from None
+
+            self._client = client
+            return client
+
+    def _get_script(self) -> Any:
+        if self._script is not None:
+            return self._script
+
+        client = self._get_client()
+        with self._lock:
+            if self._script is not None:
+                return self._script
+
+            try:
                 script = client.register_script(_REDIS_RATE_LIMIT_LUA)
             except Exception as exc:
                 logger.error(
@@ -183,9 +205,20 @@ class RedisRateLimitBackend:
                     "Distributed rate limiting backend is unavailable."
                 ) from None
 
-            self._client = client
             self._script = script
             return script
+
+    def ping(self) -> bool:
+        """Check Redis connectivity using the cached client and bounded timeouts."""
+        client = self._get_client()
+        try:
+            return bool(client.ping())
+        except Exception as exc:
+            logger.error(
+                "Redis readiness ping failed: error_type=%s",
+                type(exc).__name__,
+            )
+            return False
 
     def check_and_record(
         self,
@@ -268,6 +301,23 @@ def enforce_rate_limit(
         max_requests=max_requests,
         window_seconds=window_seconds,
     )
+
+
+def check_redis_readiness() -> str:
+    """Return 'healthy', 'unhealthy', or 'not_configured' for Redis readiness."""
+    settings = get_settings()
+    redis_url = (settings.redis_url or "").strip()
+    if not redis_url:
+        return "unhealthy" if settings.is_production else "not_configured"
+
+    try:
+        backend = _get_redis_backend(redis_url)
+        return "healthy" if backend.ping() else "unhealthy"
+    except RateLimitUnavailableError:
+        return "unhealthy"
+    except Exception as exc:
+        logger.error("Redis readiness check failed: error_type=%s", type(exc).__name__)
+        return "unhealthy"
 
 
 def reset_rate_limiters() -> None:

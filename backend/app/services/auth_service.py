@@ -76,6 +76,10 @@ class ResetTokenExpiredError(Exception):
     """Raised when a password reset token has expired."""
 
 
+class InvalidCurrentPasswordError(Exception):
+    """Raised when the supplied current password does not match the stored hash."""
+
+
 class RateLimitExceededError(Exception):
     """Raised when a request exceeds the configured per-client rate limit."""
 
@@ -552,6 +556,54 @@ def reset_password(db: Session, *, raw_token: str, new_password: str) -> None:
     user.token_version = int(user.token_version or 0) + 1
     user.updated_at = now
     reset_record.consumed_at = now
+    _invalidate_outstanding_reset_tokens(db, user.id, now)
+
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+
+
+def revoke_user_tokens(db: Session, *, user_id: int) -> None:
+    """Increment token_version so all previously issued JWTs for this user are revoked."""
+    now = _utcnow()
+    user = db.scalars(
+        select(User).where(User.id == user_id).with_for_update()
+    ).one_or_none()
+    if user is None:
+        return
+
+    user.token_version = int(user.token_version or 0) + 1
+    user.updated_at = now
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+
+
+def change_password(
+    db: Session,
+    *,
+    user_id: int,
+    current_password: str,
+    new_password: str,
+) -> None:
+    """Verify current password, hash and save new password, and revoke existing JWTs."""
+    now = _utcnow()
+    user = db.scalars(
+        select(User).where(User.id == user_id).with_for_update()
+    ).one_or_none()
+    if user is None or not user.password_hash:
+        raise InvalidCurrentPasswordError("Current password is incorrect.")
+
+    if not verify_password(current_password, user.password_hash):
+        raise InvalidCurrentPasswordError("Current password is incorrect.")
+
+    user.password_hash = hash_password(new_password)
+    user.token_version = int(user.token_version or 0) + 1
+    user.updated_at = now
     _invalidate_outstanding_reset_tokens(db, user.id, now)
 
     try:

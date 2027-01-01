@@ -72,7 +72,10 @@ def test_valid_production_configuration_succeeds() -> None:
 )
 def test_production_rejects_missing_or_insecure_database_url(
     bad_db_url: str | None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+
     kwargs = _valid_prod_kwargs()
     if bad_db_url is None:
         kwargs.pop("database_url")

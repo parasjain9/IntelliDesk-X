@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -24,7 +25,8 @@ export interface AuthContextValue {
   isInitializing: boolean;
   login: (payload: UserLoginRequest) => Promise<UserResponse>;
   register: (payload: UserRegisterRequest) => Promise<RegisterResponse>;
-  logout: () => void;
+  logout: () => Promise<void>;
+  clearSession: () => void;
   refreshUser: () => Promise<void>;
 }
 
@@ -34,17 +36,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserResponse | null>(null);
   const [token, setToken] = useState<string | null>(() => getAccessToken());
   const [isInitializing, setIsInitializing] = useState<boolean>(true);
+  const logoutInFlightRef = useRef<Promise<void> | null>(null);
 
-  const logout = useCallback(() => {
+  const clearSession = useCallback(() => {
     clearAccessToken();
     setToken(null);
     setUser(null);
   }, []);
 
+  const logout = useCallback(async () => {
+    if (logoutInFlightRef.current) {
+      return logoutInFlightRef.current;
+    }
+
+    const run = async () => {
+      try {
+        if (getAccessToken()) {
+          await authApi.logout();
+        }
+      } catch {
+        // Always complete local sign-out even if the server is temporarily unavailable.
+      } finally {
+        clearSession();
+        logoutInFlightRef.current = null;
+      }
+    };
+
+    logoutInFlightRef.current = run();
+    return logoutInFlightRef.current;
+  }, [clearSession]);
+
   useEffect(() => {
-    setUnauthorizedHandler(logout);
+    // 401 on revoked/expired JWT clears local state only (never re-calls /logout).
+    setUnauthorizedHandler(clearSession);
     return () => setUnauthorizedHandler(null);
-  }, [logout]);
+  }, [clearSession]);
 
   const refreshUser = useCallback(async () => {
     const existingToken = getAccessToken();
@@ -111,9 +137,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       register,
       logout,
+      clearSession,
       refreshUser,
     }),
-    [user, token, isInitializing, login, register, logout, refreshUser],
+    [user, token, isInitializing, login, register, logout, clearSession, refreshUser],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

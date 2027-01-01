@@ -99,6 +99,7 @@ function renderOverview(role: UserResponse["role"]) {
     login: vi.fn(),
     register: vi.fn(),
     logout: vi.fn(),
+    clearSession: vi.fn(),
     refreshUser: vi.fn(),
   };
 

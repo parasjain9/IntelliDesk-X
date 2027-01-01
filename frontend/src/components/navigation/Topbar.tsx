@@ -1,13 +1,14 @@
 import {
-  Bell,
   ChevronDown,
   LogOut,
   Menu,
   ShieldCheck,
   User as UserIcon,
 } from "lucide-react";
+import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
+import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { Badge } from "@/components/ui/Badge";
 import { Dropdown } from "@/components/ui/Dropdown";
 import { useAuth } from "@/hooks/useAuth";
@@ -20,6 +21,8 @@ const ROUTE_META: Record<string, { section: string; title: string }> = {
   "/incidents": { section: "Workspace", title: "Incidents" },
   "/intelligence": { section: "AI & Knowledge", title: "Intelligence" },
   "/knowledge-base": { section: "AI & Knowledge", title: "Knowledge Base" },
+  "/activity": { section: "Workspace", title: "Activity Center" },
+  "/users": { section: "System", title: "User Management" },
   "/settings": { section: "System", title: "Settings" },
 };
 
@@ -32,20 +35,27 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
   const { showToast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const meta = ROUTE_META[location.pathname] ?? {
     section: "Workspace",
     title: "Overview",
   };
 
-  function handleLogout() {
-    logout();
-    showToast({
-      variant: "info",
-      title: "Signed out",
-      description: "Your session has been cleared.",
-    });
-    navigate("/login", { replace: true });
+  async function handleLogout() {
+    if (isLoggingOut) return;
+    setIsLoggingOut(true);
+    try {
+      await logout();
+      showToast({
+        variant: "info",
+        title: "Signed out",
+        description: "Your session has been revoked and cleared.",
+      });
+      navigate("/login", { replace: true });
+    } finally {
+      setIsLoggingOut(false);
+    }
   }
 
   return (
@@ -82,42 +92,7 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
 
       {/* Right actions */}
       <div className="flex items-center gap-2">
-        {/* Notifications UI (visual preview until backend feed exists) */}
-        <Dropdown
-          trigger={({ isOpen, toggle }) => (
-            <button
-              type="button"
-              onClick={toggle}
-              aria-label="Notifications"
-              aria-expanded={isOpen}
-              className="relative flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-transparent text-ink-secondary transition-colors hover:border-line hover:bg-surface-subtle hover:text-ink"
-            >
-              <Bell className="h-[15px] w-[15px]" />
-            </button>
-          )}
-          className="w-72 p-0"
-        >
-          {() => (
-            <div>
-              <div className="flex items-center justify-between border-b border-line px-3.5 py-2.5">
-                <span className="text-xs font-semibold text-ink">Notifications</span>
-                <Badge variant="neutral">Preview</Badge>
-              </div>
-              <div className="px-4 py-6 text-center">
-                <div className="mx-auto mb-2.5 flex h-8 w-8 items-center justify-center rounded-lg bg-surface-subtle text-ink-muted">
-                  <Bell className="h-4 w-4" />
-                </div>
-                <p className="text-xs font-medium text-ink">
-                  No notification feed connected
-                </p>
-                <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
-                  Alerts will appear here once a backend notifications stream is
-                  available.
-                </p>
-              </div>
-            </div>
-          )}
-        </Dropdown>
+        <NotificationBell />
 
         <div className="h-4 w-px bg-line" aria-hidden="true" />
 
@@ -184,14 +159,15 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
                 <div className="mt-1 border-t border-line pt-1">
                   <button
                     type="button"
+                    disabled={isLoggingOut}
                     onClick={() => {
                       close();
-                      handleLogout();
+                      void handleLogout();
                     }}
-                    className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-danger transition-colors hover:bg-danger-soft"
+                    className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-danger transition-colors hover:bg-danger-soft disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     <LogOut className="h-3.5 w-3.5" />
-                    Sign out
+                    {isLoggingOut ? "Signing out..." : "Sign out"}
                   </button>
                 </div>
               </>

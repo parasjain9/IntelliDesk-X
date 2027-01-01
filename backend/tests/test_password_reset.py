@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 import app.models  # noqa: F401
 from app.core.config import get_settings
 from app.core.database import Base, create_db_engine, create_session_factory, get_db
+from app.core.rate_limit import reset_rate_limiters
 from app.main import create_app
 from app.models.password_reset_token import PasswordResetToken
 from app.models.user import User
@@ -56,6 +57,7 @@ def env(
     monkeypatch.setenv("PASSWORD_RESET_COOLDOWN_SECONDS", "60")
     get_settings.cache_clear()
     forgot_password_rate_limiter.reset()
+    reset_rate_limiters()
 
     engine = create_db_engine("sqlite:///:memory:")
 
@@ -85,6 +87,7 @@ def env(
         test_app.dependency_overrides.clear()
         engine.dispose()
         forgot_password_rate_limiter.reset()
+        reset_rate_limiters()
         get_settings.cache_clear()
 
 
@@ -434,3 +437,76 @@ def test_password_reset_routes_present_in_openapi(
     paths = client.get("/openapi.json").json()["paths"]
     assert "post" in paths["/api/v1/auth/forgot-password"]
     assert "post" in paths["/api/v1/auth/reset-password"]
+
+
+def test_reset_password_rate_limited_after_default_limit(
+    env: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, _ = env
+
+    # First 5 attempts reach token validation (400 invalid token, no account enumeration).
+    for i in range(5):
+        response = client.post(
+            "/api/v1/auth/reset-password",
+            json={
+                "token": f"invalid-token-attempt-{i}-" + ("x" * 24),
+                "new_password": "NewPassword123!",
+            },
+        )
+        assert response.status_code == 400
+        assert "invalid" in response.json()["detail"].lower()
+
+    # 6th attempt from the same client IP is rate-limited with 429 and Retry-After.
+    throttled = client.post(
+        "/api/v1/auth/reset-password",
+        json={
+            "token": "invalid-token-attempt-6-" + ("x" * 24),
+            "new_password": "NewPassword123!",
+        },
+    )
+    assert throttled.status_code == 429
+    assert int(throttled.headers["Retry-After"]) >= 1
+    assert "too many requests" in throttled.json()["detail"].lower()
+
+
+def test_reset_password_normal_and_single_use_within_rate_limit(
+    env: tuple[TestClient, sessionmaker[Session]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, session_factory = env
+    _seed_user(session_factory, email="limited-reset@example.com")
+
+    monkeypatch.setenv("RATE_LIMIT_RESET_PASSWORD_MAX_REQUESTS", "2")
+    monkeypatch.setenv("RATE_LIMIT_RESET_PASSWORD_WINDOW_SECONDS", "60")
+    get_settings.cache_clear()
+    reset_rate_limiters()
+
+    with patch("app.services.email_service.send_password_reset_email") as mock_send:
+        req = client.post(
+            "/api/v1/auth/forgot-password",
+            json={"email": "limited-reset@example.com"},
+        )
+        assert req.status_code == 200
+        _reset_url, raw_token = _extract_reset_token(mock_send)
+
+    # Attempt 1: valid token succeeds within limit.
+    first = client.post(
+        "/api/v1/auth/reset-password",
+        json={"token": raw_token, "new_password": "BrandNewPassword123!"},
+    )
+    assert first.status_code == 200
+
+    # Attempt 2: reusing the consumed token still fails with 400 (single-use intact).
+    reuse = client.post(
+        "/api/v1/auth/reset-password",
+        json={"token": raw_token, "new_password": "AnotherPassword123!"},
+    )
+    assert reuse.status_code == 400
+
+    # Attempt 3: exceeds configured limit (2/60s) -> HTTP 429 with Retry-After.
+    throttled = client.post(
+        "/api/v1/auth/reset-password",
+        json={"token": raw_token, "new_password": "ThirdPassword123!"},
+    )
+    assert throttled.status_code == 429
+    assert int(throttled.headers["Retry-After"]) >= 1

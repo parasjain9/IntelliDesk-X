@@ -582,4 +582,215 @@ def test_auth_routes_present_in_openapi_and_docs(
     assert "post" in paths["/api/v1/auth/register"]
     assert "post" in paths["/api/v1/auth/login"]
     assert "get" in paths["/api/v1/auth/me"]
+    assert "post" in paths["/api/v1/auth/logout"]
+    assert "post" in paths["/api/v1/auth/change-password"]
     assert "HTTPBearer" in schema.get("components", {}).get("securitySchemes", {})
+
+
+def test_logout_requires_authentication(
+    env: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, _ = env
+    response = client.post("/api/v1/auth/logout")
+    assert response.status_code == 401
+
+
+def test_logout_increments_token_version_and_revokes_previous_jwt(
+    env: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, session_factory = env
+    user = _seed_user(
+        session_factory,
+        full_name="Logout User",
+        email="logout@example.com",
+        password="OldPassword123!",
+    )
+    assert user.token_version == 0
+
+    headers = _login_headers(client, "logout@example.com", "OldPassword123!")
+    assert client.get("/api/v1/auth/me", headers=headers).status_code == 200
+
+    logout_res = client.post("/api/v1/auth/logout", headers=headers)
+    assert logout_res.status_code == 200
+    assert "revoked" in logout_res.json()["message"].lower()
+
+    with session_factory() as db:
+        refreshed = db.get(User, user.id)
+        assert refreshed is not None
+        assert refreshed.token_version == 1
+
+    # Previously issued JWT is now rejected via token_version check.
+    me_after = client.get("/api/v1/auth/me", headers=headers)
+    assert me_after.status_code == 401
+    assert "revoked" in me_after.json()["detail"].lower()
+
+    # Fresh login issues a valid token carrying the incremented token_version.
+    new_headers = _login_headers(client, "logout@example.com", "OldPassword123!")
+    assert client.get("/api/v1/auth/me", headers=new_headers).status_code == 200
+
+
+def test_change_password_requires_authentication(
+    env: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, _ = env
+    response = client.post(
+        "/api/v1/auth/change-password",
+        json={
+            "current_password": "OldPassword123!",
+            "new_password": "NewPassword123!",
+        },
+    )
+    assert response.status_code == 401
+
+
+def test_change_password_rejects_incorrect_current_password(
+    env: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, session_factory = env
+    user = _seed_user(
+        session_factory,
+        full_name="Wrong Current User",
+        email="wrong-current@example.com",
+        password="CorrectPassword123!",
+    )
+    headers = _login_headers(client, "wrong-current@example.com", "CorrectPassword123!")
+
+    response = client.post(
+        "/api/v1/auth/change-password",
+        json={
+            "current_password": "WrongPassword123!",
+            "new_password": "NewPassword456!",
+        },
+        headers=headers,
+    )
+    assert response.status_code == 400
+    assert "current password" in response.json()["detail"].lower()
+    assert "WrongPassword123!" not in response.text
+    assert "NewPassword456!" not in response.text
+
+    # Token remains valid and hash/version are unchanged.
+    with session_factory() as db:
+        refreshed = db.get(User, user.id)
+        assert refreshed is not None
+        assert refreshed.token_version == 0
+        assert verify_password("CorrectPassword123!", refreshed.password_hash or "")
+    assert client.get("/api/v1/auth/me", headers=headers).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "bad_new_password",
+    [
+        "",
+        "short",
+        "        ",
+        "a" * 129,
+    ],
+)
+def test_change_password_rejects_invalid_new_passwords(
+    env: tuple[TestClient, sessionmaker[Session]],
+    bad_new_password: str,
+) -> None:
+    client, session_factory = env
+    _seed_user(
+        session_factory,
+        full_name="Invalid New User",
+        email="invalid-new@example.com",
+        password="CorrectPassword123!",
+    )
+    headers = _login_headers(client, "invalid-new@example.com", "CorrectPassword123!")
+
+    response = client.post(
+        "/api/v1/auth/change-password",
+        json={
+            "current_password": "CorrectPassword123!",
+            "new_password": bad_new_password,
+        },
+        headers=headers,
+    )
+    assert response.status_code == 422
+
+
+def test_change_password_updates_hash_revokes_tokens_and_switches_credentials(
+    env: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, session_factory = env
+    user = _seed_user(
+        session_factory,
+        full_name="Change Pass User",
+        email="change-pass@example.com",
+        password="OldPassword123!",
+    )
+    old_hash = user.password_hash
+    headers = _login_headers(client, "change-pass@example.com", "OldPassword123!")
+
+    res = client.post(
+        "/api/v1/auth/change-password",
+        json={
+            "current_password": "OldPassword123!",
+            "new_password": "BrandNewPassword789!",
+        },
+        headers=headers,
+    )
+    assert res.status_code == 200
+    assert "BrandNewPassword789!" not in res.text
+    assert "OldPassword123!" not in res.text
+    assert "password_hash" not in res.text
+
+    with session_factory() as db:
+        refreshed = db.get(User, user.id)
+        assert refreshed is not None
+        assert refreshed.password_hash != old_hash
+        assert refreshed.token_version == 1
+        assert verify_password("BrandNewPassword789!", refreshed.password_hash or "")
+        assert not verify_password("OldPassword123!", refreshed.password_hash or "")
+
+    # Existing JWT issued before password change is revoked.
+    assert client.get("/api/v1/auth/me", headers=headers).status_code == 401
+
+    # Old password fails; new password succeeds.
+    old_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "change-pass@example.com", "password": "OldPassword123!"},
+    )
+    assert old_login.status_code == 401
+
+    new_headers = _login_headers(
+        client, "change-pass@example.com", "BrandNewPassword789!"
+    )
+    assert client.get("/api/v1/auth/me", headers=new_headers).status_code == 200
+
+
+def test_logout_and_change_password_handle_db_errors_safely(
+    env: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, session_factory = env
+    _seed_user(
+        session_factory,
+        full_name="DB Fail User",
+        email="dbfail-auth@example.com",
+        password="OldPassword123!",
+    )
+    headers = _login_headers(client, "dbfail-auth@example.com", "OldPassword123!")
+
+    with patch(
+        "app.services.auth_service.revoke_user_tokens",
+        side_effect=OperationalError("UPDATE", {}, Exception("secret_db_err")),
+    ):
+        logout_fail = client.post("/api/v1/auth/logout", headers=headers)
+    assert logout_fail.status_code == 500
+    assert "secret_db_err" not in logout_fail.text
+
+    with patch(
+        "app.services.auth_service.change_password",
+        side_effect=OperationalError("UPDATE", {}, Exception("secret_db_err")),
+    ):
+        change_fail = client.post(
+            "/api/v1/auth/change-password",
+            json={
+                "current_password": "OldPassword123!",
+                "new_password": "NewPassword456!",
+            },
+            headers=headers,
+        )
+    assert change_fail.status_code == 500
+    assert "secret_db_err" not in change_fail.text

@@ -1,7 +1,10 @@
 import { apiClient } from "@/api/client";
 import type {
+  ChangePasswordRequest,
+  ChangePasswordResponse,
   ForgotPasswordRequest,
   ForgotPasswordResponse,
+  LogoutResponse,
   RegisterResponse,
   ResendVerificationOTPRequest,
   ResendVerificationOTPResponse,
@@ -65,6 +68,28 @@ export const authApi = {
 
   async me(): Promise<UserResponse> {
     const { data } = await apiClient.get<UserResponse>("/api/v1/auth/me");
+    return data;
+  },
+
+  async updateProfile(fullName: string): Promise<UserResponse> {
+    const { data } = await apiClient.patch<UserResponse>("/api/v1/auth/me", {
+      full_name: fullName,
+    });
+    return data;
+  },
+
+  async logout(): Promise<LogoutResponse> {
+    const { data } = await apiClient.post<LogoutResponse>("/api/v1/auth/logout");
+    return data;
+  },
+
+  async changePassword(
+    payload: ChangePasswordRequest,
+  ): Promise<ChangePasswordResponse> {
+    const { data } = await apiClient.post<ChangePasswordResponse>(
+      "/api/v1/auth/change-password",
+      payload,
+    );
     return data;
   },
 };
