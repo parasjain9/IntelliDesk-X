@@ -103,6 +103,18 @@ def _require_resend_settings() -> tuple[str, str, str, float]:
     return api_key, from_email, base_url, timeout
 
 
+def _post_resend_email(
+    *,
+    endpoint: str,
+    payload: dict[str, object],
+    headers: dict[str, str],
+    timeout: float,
+) -> httpx.Response:
+    """Execute the outbound HTTP POST request to Resend's email API."""
+    with httpx.Client(timeout=timeout) as client:
+        return client.post(endpoint, json=payload, headers=headers)
+
+
 def send_email(
     *,
     to_email: str,
@@ -129,8 +141,12 @@ def send_email(
     }
 
     try:
-        with httpx.Client(timeout=timeout) as client:
-            response = client.post(endpoint, json=payload, headers=headers)
+        response = _post_resend_email(
+            endpoint=endpoint,
+            payload=payload,
+            headers=headers,
+            timeout=timeout,
+        )
     except httpx.TimeoutException:
         logger.error("Email delivery failed: provider request timed out.")
         raise EmailDeliveryError("Unable to deliver email right now. Please try again.") from None

@@ -361,7 +361,7 @@ def test_email_delivery_failure_rolls_back_and_logs_safely(
     )
     with (
         caplog.at_level(logging.ERROR, logger="app.services.email_service"),
-        patch("httpx.Client.post", return_value=mock_response),
+        patch("app.services.email_service._post_resend_email", return_value=mock_response),
     ):
         res = client.post(
             "/api/v1/auth/forgot-password",

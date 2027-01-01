@@ -479,7 +479,7 @@ def test_email_delivery_failure_rolls_back_and_logs_safely(
 
     with (
         caplog.at_level(logging.ERROR, logger="app.services.email_service"),
-        patch("httpx.Client.post", return_value=mock_response),
+        patch("app.services.email_service._post_resend_email", return_value=mock_response),
     ):
         reg = client.post(
             "/api/v1/auth/register",
@@ -550,7 +550,7 @@ def test_email_timeout_and_missing_key_fail_safely(
 
     with (
         caplog.at_level(logging.ERROR, logger="app.services.email_service"),
-        patch("httpx.Client.post", side_effect=httpx.ReadTimeout("timed out")),
+        patch("app.services.email_service._post_resend_email", side_effect=httpx.ReadTimeout("timed out")),
     ):
         timeout_res = client.post(
             "/api/v1/auth/register",
