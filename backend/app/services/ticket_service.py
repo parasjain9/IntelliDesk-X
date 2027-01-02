@@ -1,6 +1,6 @@
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.models.ticket import Ticket
 from app.models.user import User
@@ -14,6 +14,10 @@ class TicketNotFoundError(Exception):
 
 class InvalidAssigneeError(Exception):
     """Raised when the target assignee is missing, inactive, or not an agent."""
+
+
+class TicketAlreadyAssignedError(Exception):
+    """Raised when an agent attempts to claim a ticket assigned to someone else."""
 
 _TICKET_STATUS_KEYS = ("open", "in_progress", "resolved", "closed")
 
@@ -53,6 +57,15 @@ def _apply_ticket_filters(
     return statement
 
 
+def _ticket_with_relations(db: Session, ticket_id: int) -> Ticket | None:
+    statement = (
+        select(Ticket)
+        .options(selectinload(Ticket.created_by), selectinload(Ticket.assigned_to))
+        .where(Ticket.id == ticket_id)
+    )
+    return db.scalars(statement).one_or_none()
+
+
 def create_ticket(
     db: Session,
     payload: TicketCreate,
@@ -76,13 +89,12 @@ def create_ticket(
     except SQLAlchemyError:
         db.rollback()
         raise
-    db.refresh(ticket)
-    return ticket
+    return _ticket_with_relations(db, ticket.id) or ticket
 
 
 def get_ticket_by_id(db: Session, ticket_id: int) -> Ticket | None:
     """Return a single ticket by primary key, or None if not found."""
-    return db.get(Ticket, ticket_id)
+    return _ticket_with_relations(db, ticket_id)
 
 
 def get_tickets(
@@ -98,7 +110,10 @@ def get_tickets(
 ) -> list[Ticket]:
     """List tickets with pagination and optional status/priority/queue/search/owner filters."""
     statement = _apply_ticket_filters(
-        select(Ticket),
+        select(Ticket).options(
+            selectinload(Ticket.created_by),
+            selectinload(Ticket.assigned_to),
+        ),
         status=status,
         priority=priority,
         queue=queue,
@@ -199,8 +214,7 @@ def update_ticket(
     except SQLAlchemyError:
         db.rollback()
         raise
-    db.refresh(ticket)
-    return ticket
+    return _ticket_with_relations(db, ticket.id) or ticket
 
 
 def delete_ticket(
@@ -277,5 +291,47 @@ def assign_ticket(
     except SQLAlchemyError:
         db.rollback()
         raise
-    db.refresh(ticket)
-    return ticket
+    return _ticket_with_relations(db, ticket.id) or ticket
+
+
+def claim_ticket(
+    db: Session,
+    ticket_id: int,
+    *,
+    agent: User,
+) -> Ticket:
+    """Allow an active support agent to atomically claim an unassigned ticket.
+
+    Idempotent when already assigned to the same agent. Raises
+    TicketAlreadyAssignedError if assigned to a different user.
+    """
+    ticket = db.scalars(
+        select(Ticket).where(Ticket.id == ticket_id).with_for_update()
+    ).one_or_none()
+    if ticket is None:
+        raise TicketNotFoundError(f"Ticket {ticket_id} not found.")
+
+    if ticket.assigned_to_id == agent.id:
+        return _ticket_with_relations(db, ticket.id) or ticket
+
+    if ticket.assigned_to_id is not None:
+        raise TicketAlreadyAssignedError(
+            "This ticket is already assigned to another agent."
+        )
+
+    ticket.assigned_to_id = agent.id
+    try:
+        db.flush()
+        notification_service.stage_ticket_assigned_event(
+            db,
+            ticket,
+            previous_agent_id=None,
+            new_agent_id=agent.id,
+            actor_id=agent.id,
+            actor_role=agent.role,
+        )
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+    return _ticket_with_relations(db, ticket.id) or ticket

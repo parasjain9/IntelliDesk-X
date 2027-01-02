@@ -15,9 +15,12 @@ class AuthApiService {
       '/api/v1/auth/resend-verification-otp';
   static const String forgotPasswordPath = '/api/v1/auth/forgot-password';
   static const String resetPasswordPath = '/api/v1/auth/reset-password';
+  static const String logoutPath = '/api/v1/auth/logout';
   static const String mePath = '/api/v1/auth/me';
 
   final ApiClient _apiClient;
+
+  ApiClient get apiClient => _apiClient;
 
   Future<RegisterResponse> register(RegisterRequest request) async {
     final json = await _apiClient.postJson(registerPath, body: request.toJson());
@@ -70,5 +73,13 @@ class AuthApiService {
   Future<UserModel> getCurrentUser(String accessToken) async {
     final json = await _apiClient.getJson(mePath, bearerToken: accessToken);
     return UserModel.fromJson(json);
+  }
+
+  Future<void> logout(String accessToken) async {
+    await _apiClient.postJson(
+      logoutPath,
+      body: const {},
+      bearerToken: accessToken,
+    );
   }
 }

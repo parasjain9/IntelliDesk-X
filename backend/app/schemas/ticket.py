@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 TicketStatus = Literal["open", "in_progress", "resolved", "closed"]
 TicketPriority = Literal["low", "medium", "high", "urgent"]
@@ -100,10 +100,45 @@ class TicketResponse(BaseModel):
     sentiment: str | None = None
     resolution: str | None = None
     created_by_id: int | None = None
+    created_by_name: str | None = None
+    created_by_email: str | None = None
     assigned_to_id: int | None = None
+    assigned_to_name: str | None = None
     incident_id: int | None = None
     created_at: datetime
     updated_at: datetime
+
+    @model_validator(mode="before")
+    @classmethod
+    def populate_user_display_fields(cls, value: object) -> object:
+        """Expose non-sensitive submitter/assignee labels when ORM relations are loaded."""
+        if isinstance(value, dict):
+            return value
+        # Inspect loaded relationship dicts directly to avoid triggering lazy SQL loads.
+        state = getattr(value, "__dict__", {})
+        creator = state.get("created_by")
+        assignee = state.get("assigned_to")
+        if creator is None and assignee is None:
+            return value
+        return {
+            "id": value.id,
+            "subject": value.subject,
+            "description": value.description,
+            "status": value.status,
+            "priority": value.priority,
+            "queue": value.queue,
+            "language": value.language,
+            "sentiment": value.sentiment,
+            "resolution": value.resolution,
+            "created_by_id": value.created_by_id,
+            "created_by_name": getattr(creator, "full_name", None),
+            "created_by_email": getattr(creator, "email", None),
+            "assigned_to_id": value.assigned_to_id,
+            "assigned_to_name": getattr(assignee, "full_name", None),
+            "incident_id": value.incident_id,
+            "created_at": value.created_at,
+            "updated_at": value.updated_at,
+        }
 
 
 class TicketSummaryResponse(BaseModel):

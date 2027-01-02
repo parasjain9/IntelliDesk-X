@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="88dp"
+    android:height="88dp"
+    android:viewportWidth="88"
+    android:viewportHeight="88">
+    <!-- Branded IntelliDesk X rounded squircle badge -->
+    <path
+        android:pathData="M24,0L64,0A24,24 0,0 1,88 24L88,64A24,24 0,0 1,64 88L24,88A24,24 0,0 1,0 64L0,24A24,24 0,0 1,24 0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="0"
+                android:endX="88"
+                android:endY="88">
+                <item android:offset="0" android:color="#FF4F46E5" />
+                <item android:offset="1" android:color="#FF06B6D4" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Crisp inner highlight border -->
+    <path
+        android:pathData="M24,1.5L64,1.5A22.5,22.5 0,0 1,86.5 24L86.5,64A22.5,22.5 0,0 1,64 86.5L24,86.5A22.5,22.5 0,0 1,1.5 64L1.5,24A22.5,22.5 0,0 1,24 1.5Z"
+        android:fillColor="#00000000"
+        android:strokeColor="#38FFFFFF"
+        android:strokeWidth="1.6" />
+    <!-- Geometric "I" bar -->
+    <path
+        android:pathData="M23.8,23.8L23.8,64.2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="8.6"
+        android:strokeLineCap="round" />
+    <!-- Geometric "X" diagonals -->
+    <path
+        android:pathData="M42.2,23.8L66,64.2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="8.6"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M66,23.8L42.2,64.2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="8.6"
+        android:strokeLineCap="round" />
+    <!-- Cyan node accent on the "I" bar -->
+    <path
+        android:pathData="M23.8,37.9A6.1,6.1 0,1 1,23.79 37.9Z"
+        android:fillColor="#FF67E8F9" />
+</vector>

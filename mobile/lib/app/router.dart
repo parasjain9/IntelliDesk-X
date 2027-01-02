@@ -9,10 +9,16 @@ import 'package:intellidesk_x/features/authentication/presentation/reset_passwor
 import 'package:intellidesk_x/features/authentication/presentation/verify_email_screen.dart';
 import 'package:intellidesk_x/features/authentication/state/auth_controller.dart';
 import 'package:intellidesk_x/features/dashboard/presentation/foundation_screen.dart';
+import 'package:intellidesk_x/features/shell/presentation/app_shell.dart';
 
 /// Centralized named-route definitions for IntelliDesk X mobile.
 abstract final class AppRoutes {
   static const String home = '/';
+  static const String dashboard = '/dashboard';
+  static const String tickets = '/tickets';
+  static const String incidents = '/incidents';
+  static const String intelligence = '/intelligence';
+  static const String profile = '/profile';
   static const String login = '/login';
   static const String register = '/register';
   static const String verifyEmail = '/verify-email';
@@ -88,23 +94,19 @@ class AppRouter {
           settings: settings,
           builder: (_) => ResetPasswordScreen(initialToken: initialToken),
         );
+      case AppRoutes.dashboard:
+        return _buildShellRoute(settings, initialIndex: 0);
+      case AppRoutes.tickets:
+        return _buildShellRoute(settings, initialIndex: 1);
+      case AppRoutes.incidents:
+        return _buildShellRoute(settings, initialIndex: 2);
+      case AppRoutes.intelligence:
+        return _buildShellRoute(settings, initialIndex: 3);
+      case AppRoutes.profile:
+        return _buildShellRoute(settings, initialIndex: 4);
       case AppRoutes.home:
       case null:
-        final controller = authController;
-        if (controller != null && !controller.isAuthenticated) {
-          return MaterialPageRoute<void>(
-            settings: settings,
-            builder: (_) => const LoginScreen(),
-          );
-        }
-        return MaterialPageRoute<void>(
-          settings: settings,
-          builder: (_) => FoundationScreen(
-            config: config,
-            user: controller?.user,
-            onLogout: controller == null ? null : () => controller.logout(),
-          ),
-        );
+        return _buildShellRoute(settings, initialIndex: 0);
       default:
         return MaterialPageRoute<void>(
           settings: settings,
@@ -122,5 +124,35 @@ class AppRouter {
           ),
         );
     }
+  }
+
+  Route<void> _buildShellRoute(
+    RouteSettings settings, {
+    required int initialIndex,
+  }) {
+    final controller = authController;
+    if (controller == null) {
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => FoundationScreen(config: config),
+      );
+    }
+    final user = controller.user;
+    if (!controller.isAuthenticated || user == null) {
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => const LoginScreen(),
+      );
+    }
+    return MaterialPageRoute<void>(
+      settings: settings,
+      builder: (_) => AppShell(
+        config: config,
+        user: user,
+        dashboardRepository: controller.createDashboardRepository(),
+        onLogout: () => controller.logout(),
+        initialIndex: initialIndex,
+      ),
+    );
   }
 }

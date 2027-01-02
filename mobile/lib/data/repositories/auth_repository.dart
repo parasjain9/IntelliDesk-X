@@ -2,6 +2,7 @@ import 'package:intellidesk_x/core/utils/app_error.dart';
 import 'package:intellidesk_x/data/models/auth_requests.dart';
 import 'package:intellidesk_x/data/models/auth_responses.dart';
 import 'package:intellidesk_x/data/models/user_model.dart';
+import 'package:intellidesk_x/data/services/api_client.dart';
 import 'package:intellidesk_x/data/services/auth_api_service.dart';
 import 'package:intellidesk_x/data/services/secure_token_storage.dart';
 
@@ -14,6 +15,9 @@ class AuthRepository {
 
   final AuthApiService _apiService;
   final TokenStorage _tokenStorage;
+
+  ApiClient get apiClient => _apiService.apiClient;
+  TokenStorage get tokenStorage => _tokenStorage;
 
   Future<UserModel> login({
     required String email,
@@ -103,5 +107,15 @@ class AuthRepository {
     }
   }
 
-  Future<void> logout() => _tokenStorage.clear();
+  Future<void> logout() async {
+    final token = await _tokenStorage.readAccessToken();
+    if (token != null) {
+      try {
+        await _apiService.logout(token);
+      } catch (_) {
+        // Best-effort server-side revocation; always clear local credentials.
+      }
+    }
+    await _tokenStorage.clear();
+  }
 }

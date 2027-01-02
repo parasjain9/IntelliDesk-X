@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 import 'package:intellidesk_x/core/utils/app_error.dart';
 import 'package:intellidesk_x/data/models/user_model.dart';
 import 'package:intellidesk_x/data/repositories/auth_repository.dart';
+import 'package:intellidesk_x/data/repositories/dashboard_repository.dart';
+import 'package:intellidesk_x/data/services/dashboard_api_service.dart';
 
 enum AuthStatus {
   initializing,
@@ -21,6 +23,12 @@ class AuthController extends ChangeNotifier {
   AuthController({required this._repository});
 
   final AuthRepository _repository;
+
+  /// Builds a [DashboardRepository] reusing the configured API client and encrypted token storage.
+  DashboardRepository createDashboardRepository() => DashboardRepository(
+        apiService: DashboardApiService(apiClient: _repository.apiClient),
+        tokenStorage: _repository.tokenStorage,
+      );
 
   AuthStatus _status = AuthStatus.initializing;
   UserModel? _user;

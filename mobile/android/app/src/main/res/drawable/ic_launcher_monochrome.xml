@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Single-color monogram for Android 13+ themed icons -->
+    <path
+        android:pathData="M40.25,40.25L40.25,67.75"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="6.2"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M52.75,40.25L69,67.75"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="6.2"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M69,40.25L52.75,67.75"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="6.2"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M40.25,49.6A4.4,4.4 0,1 1,40.24 49.6Z"
+        android:fillColor="#FFFFFFFF" />
+</vector>

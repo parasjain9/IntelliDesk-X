@@ -14,7 +14,11 @@ from app.schemas.ticket import (
     TicketUpdate,
 )
 from app.services import ticket_service
-from app.services.ticket_service import InvalidAssigneeError, TicketNotFoundError
+from app.services.ticket_service import (
+    InvalidAssigneeError,
+    TicketAlreadyAssignedError,
+    TicketNotFoundError,
+)
 
 router = APIRouter(prefix="/tickets", tags=["Tickets"])
 
@@ -176,6 +180,31 @@ def update_ticket(
             detail=f"Ticket {ticket_id} not found.",
         )
     return updated
+
+
+@router.post(
+    "/{ticket_id}/claim",
+    response_model=TicketResponse,
+    status_code=status.HTTP_200_OK,
+)
+def claim_ticket(
+    ticket_id: int,
+    current_user: User = Depends(require_role("agent")),
+    db: Session = Depends(get_db),
+) -> TicketResponse:
+    """Allow an active support agent to claim an unassigned ticket."""
+    try:
+        return ticket_service.claim_ticket(db, ticket_id, agent=current_user)
+    except TicketNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from None
+    except TicketAlreadyAssignedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from None
 
 
 @router.patch(

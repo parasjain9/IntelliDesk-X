@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:intellidesk_x/app/router.dart';
 import 'package:intellidesk_x/core/constants/app_constants.dart';
+import 'package:intellidesk_x/core/theme/app_colors.dart';
 import 'package:intellidesk_x/features/authentication/presentation/auth_banner.dart';
 import 'package:intellidesk_x/features/authentication/presentation/auth_scope.dart';
 import 'package:intellidesk_x/features/authentication/presentation/auth_shell.dart';
@@ -82,6 +83,23 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: AppColors.cyanSoft,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(
+                          Icons.person_add_alt_1_outlined,
+                          color: AppColors.cyan,
+                          size: 20,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
                     Text(
                       'Create your account',
                       style: theme.textTheme.headlineMedium,
