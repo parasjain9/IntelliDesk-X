@@ -2,9 +2,10 @@
     <!-- Required for release builds to communicate with the HTTPS API backend. -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="intellidesk_x"
+        android:label="IntelliDesk X"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
         android:usesCleartextTraffic="false">
         <activity

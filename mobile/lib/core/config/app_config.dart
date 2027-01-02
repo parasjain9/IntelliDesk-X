@@ -38,10 +38,17 @@ class AppConfig {
   const AppConfig({
     required this.environment,
     required this.apiBaseUrl,
+    this.requestTimeout = defaultRequestTimeout,
   });
+
+  /// Generous default timeout accommodating Render Free cold starts (~50–70s).
+  static const int defaultRequestTimeoutSeconds = 90;
+  static const Duration defaultRequestTimeout =
+      Duration(seconds: defaultRequestTimeoutSeconds);
 
   final AppEnvironment environment;
   final String apiBaseUrl;
+  final Duration requestTimeout;
 
   bool get isProduction => environment == AppEnvironment.production;
   bool get requiresHttps => isProduction || kReleaseMode;
@@ -56,10 +63,24 @@ class AppConfig {
     defaultValue: '',
   );
 
+  static const String _rawTimeoutSeconds = String.fromEnvironment(
+    'API_TIMEOUT_SECONDS',
+    defaultValue: '',
+  );
+
+  static Duration _parseTimeoutSeconds(String raw) {
+    final parsed = int.tryParse(raw.trim());
+    if (parsed == null || parsed <= 0) {
+      return defaultRequestTimeout;
+    }
+    return Duration(seconds: parsed);
+  }
+
   static AppConfig fromEnvironment() {
     return AppConfig(
       environment: AppEnvironment.fromName(_rawEnv),
       apiBaseUrl: _rawApiBaseUrl.trim(),
+      requestTimeout: _parseTimeoutSeconds(_rawTimeoutSeconds),
     );
   }
 }

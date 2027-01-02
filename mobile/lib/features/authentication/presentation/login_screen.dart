@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:intellidesk_x/app/router.dart';
 import 'package:intellidesk_x/core/constants/app_constants.dart';
+import 'package:intellidesk_x/core/theme/app_colors.dart';
 import 'package:intellidesk_x/features/authentication/presentation/auth_banner.dart';
 import 'package:intellidesk_x/features/authentication/presentation/auth_scope.dart';
 import 'package:intellidesk_x/features/authentication/presentation/auth_shell.dart';
@@ -61,6 +62,23 @@ class _LoginScreenState extends State<LoginScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: AppColors.indigoSoft,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(
+                          Icons.lock_person_outlined,
+                          color: AppColors.indigo,
+                          size: 20,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
                     Text(
                       'Sign in to IntelliDesk X',
                       style: theme.textTheme.headlineMedium,

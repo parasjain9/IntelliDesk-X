@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import 'package:intellidesk_x/core/config/app_config.dart';
 import 'package:intellidesk_x/core/utils/app_error.dart';
 
 const Set<String> _loopbackHosts = {
@@ -21,10 +22,12 @@ class ApiClient {
   ApiClient({
     required String baseUrl,
     http.Client? httpClient,
-    this.timeout = const Duration(seconds: 15),
+    this.timeout = defaultTimeout,
     this.requireHttps = kReleaseMode,
   })  : _baseUrl = baseUrl.trim().replaceAll(RegExp(r'/+$'), ''),
         _httpClient = httpClient ?? http.Client();
+
+  static const Duration defaultTimeout = AppConfig.defaultRequestTimeout;
 
   final String _baseUrl;
   final http.Client _httpClient;
@@ -91,6 +94,19 @@ class ApiClient {
     return _decodeObject(response);
   }
 
+  Future<List<dynamic>> getJsonList(
+    String path, {
+    String? bearerToken,
+  }) async {
+    final uri = _buildUri(path);
+    final response = await _send(
+      () => _httpClient
+          .get(uri, headers: _buildHeaders(bearerToken: bearerToken))
+          .timeout(timeout),
+    );
+    return _decodeList(response);
+  }
+
   Future<Map<String, dynamic>> postJson(
     String path, {
     required Map<String, dynamic> body,
@@ -100,6 +116,24 @@ class ApiClient {
     final response = await _send(
       () => _httpClient
           .post(
+            uri,
+            headers: _buildHeaders(bearerToken: bearerToken),
+            body: jsonEncode(body),
+          )
+          .timeout(timeout),
+    );
+    return _decodeObject(response);
+  }
+
+  Future<Map<String, dynamic>> patchJson(
+    String path, {
+    required Map<String, dynamic> body,
+    String? bearerToken,
+  }) async {
+    final uri = _buildUri(path);
+    final response = await _send(
+      () => _httpClient
+          .patch(
             uri,
             headers: _buildHeaders(bearerToken: bearerToken),
             body: jsonEncode(body),
@@ -144,11 +178,33 @@ class ApiClient {
       );
     }
 
+    throw _buildError(response, parsed);
+  }
+
+  List<dynamic> _decodeList(http.Response response) {
+    final statusCode = response.statusCode;
+    final dynamic parsed = _tryDecodeJson(response.body);
+
+    if (statusCode >= 200 && statusCode < 300) {
+      if (parsed is List<dynamic>) {
+        return parsed;
+      }
+      throw ApiFailure(
+        'Received an unexpected response format from the server.',
+        statusCode: statusCode,
+      );
+    }
+
+    throw _buildError(response, parsed);
+  }
+
+  AppFailure _buildError(http.Response response, dynamic parsed) {
+    final statusCode = response.statusCode;
     final message = _extractErrorMessage(parsed, statusCode);
     final code = _extractErrorCode(parsed);
     final retryAfterSeconds = _extractRetryAfter(response.headers);
     if (statusCode == 401 || statusCode == 403 || statusCode == 409) {
-      throw AuthFailure(
+      return AuthFailure(
         message,
         statusCode: statusCode,
         code: code,
@@ -156,9 +212,9 @@ class ApiClient {
       );
     }
     if (statusCode == 422) {
-      throw ValidationFailure(message);
+      return ValidationFailure(message);
     }
-    throw ApiFailure(
+    return ApiFailure(
       message,
       statusCode: statusCode,
       retryAfterSeconds: retryAfterSeconds,

@@ -17,6 +17,7 @@ void main() {
   final tokenStorage = SecureTokenStorage();
   final apiClient = ApiClient(
     baseUrl: config.apiBaseUrl,
+    timeout: config.requestTimeout,
     requireHttps: config.requiresHttps,
   );
   final authApiService = AuthApiService(apiClient: apiClient);

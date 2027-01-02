@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -84,6 +85,51 @@ void main() {
             'A server error occurred. Please try again later.',
           ),
         ),
+      );
+    });
+
+    test('AppConfig and ApiClient default to 90s timeout for cold starts', () {
+      const config = AppConfig(
+        environment: AppEnvironment.production,
+        apiBaseUrl: 'https://api.intellidesk.example',
+      );
+      expect(config.requestTimeout, const Duration(seconds: 90));
+      expect(ApiClient.defaultTimeout, const Duration(seconds: 90));
+
+      final apiClient = ApiClient(
+        baseUrl: config.apiBaseUrl,
+        httpClient: MockClient((_) async => http.Response('{}', 200)),
+        timeout: config.requestTimeout,
+        requireHttps: true,
+      );
+      expect(apiClient.timeout, const Duration(seconds: 90));
+    });
+
+    test('ApiClient converts request timeouts into NetworkFailure across methods', () async {
+      final slowClient = MockClient(
+        (_) => Completer<http.Response>().future,
+      );
+      final apiClient = ApiClient(
+        baseUrl: 'https://api.intellidesk.example',
+        httpClient: slowClient,
+        timeout: const Duration(milliseconds: 25),
+        requireHttps: true,
+      );
+
+      await expectLater(
+        () => apiClient.getJson('/api/v1/auth/me', bearerToken: 'tok'),
+        throwsA(isA<NetworkFailure>()),
+      );
+      await expectLater(
+        () => apiClient.getJsonList('/api/v1/tickets', bearerToken: 'tok'),
+        throwsA(isA<NetworkFailure>()),
+      );
+      await expectLater(
+        () => apiClient.postJson(
+          '/api/v1/auth/login',
+          body: const {'email': 'a@example.com', 'password': 'Password123!'},
+        ),
+        throwsA(isA<NetworkFailure>()),
       );
     });
 

@@ -10,6 +10,7 @@ import 'package:intellidesk_x/features/authentication/presentation/auth_scope.da
 import 'package:intellidesk_x/features/authentication/presentation/login_screen.dart';
 import 'package:intellidesk_x/features/authentication/state/auth_controller.dart';
 import 'package:intellidesk_x/features/dashboard/presentation/foundation_screen.dart';
+import 'package:intellidesk_x/features/shell/presentation/app_shell.dart';
 
 /// Root widget wiring Material 3 theming, config, auth state, and routing.
 ///
@@ -93,9 +94,14 @@ class _AuthGate extends StatelessWidget {
               ),
             );
           case AuthStatus.authenticated:
-            return FoundationScreen(
+            final user = controller.user;
+            if (user == null) {
+              return const LoginScreen();
+            }
+            return AppShell(
               config: config,
-              user: controller.user,
+              user: user,
+              dashboardRepository: controller.createDashboardRepository(),
               onLogout: () => controller.logout(),
             );
           case AuthStatus.unauthenticated:
